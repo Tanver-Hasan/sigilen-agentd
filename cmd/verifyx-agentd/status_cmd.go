@@ -160,6 +160,12 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 		hb += ", last success " + ago(cp.LastSuccessAt, now)
 	}
 	hb += ", health report " + cp.HealthReport
+	switch cp.AgentVersion.State {
+	case status.AgentVersionUnsupported:
+		hb += ", agent version unsupported (minimum " + cp.AgentVersion.Minimum + "): upgrade verifyx-agentd"
+	case status.AgentVersionUpdateAvailable:
+		hb += ", update available (" + cp.AgentVersion.Latest + ")"
+	}
 	if cp.LastRoundTripMS != nil {
 		hb += fmt.Sprintf(", round trip %dms", *cp.LastRoundTripMS)
 	}
@@ -180,6 +186,21 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 		routes += ", denying all (" + r.FailClosedReason + ")"
 	}
 	line("routes", routeState, routes)
+
+	p := s.RouteProxy
+	switch {
+	case !p.Enabled:
+		line("route proxy", "off", "not configured: requests are not checked locally against the allow-list")
+	case !p.Enforcing:
+		line("route proxy", "not serving", p.Listen)
+	default:
+		state, detail := "enforcing", fmt.Sprintf("%s, list confirmed %s", p.Listen, ago(p.ListConfirmedAt, now))
+		if !p.Allowing {
+			state, detail = "refusing", p.Listen+", refusing every request ("+p.RefusingReason+")"
+		}
+		line("route proxy", state, fmt.Sprintf("%s; %d forwarded, %d refused, %d upstream failure(s)",
+			detail, p.Requests.Forwarded, p.Requests.Refused, p.Requests.UpstreamFailed))
+	}
 
 	b := s.Bridge
 	if !b.Enabled {
@@ -210,6 +231,10 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 	if b.DirectoryKind != "" {
 		line("directory", "ok", fmt.Sprintf("%s, %d naming context(s)", b.DirectoryKind, b.NamingContexts))
 	}
+	if b.SecretAttributesDropped > 0 {
+		line("attributes", "attention", fmt.Sprintf("%d secret-bearing attribute(s) dropped from ldap.allowed_attributes and never returned; see config show or doctor",
+			b.SecretAttributesDropped))
+	}
 	key := "none yet"
 	if b.HPKEKey.KID != "" {
 		key = "kid " + b.HPKEKey.KID + ", created " + ago(b.HPKEKey.CreatedAt, now)
@@ -218,6 +243,17 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 		}
 	}
 	line("bridge key", word(b.HPKEKey.KID != ""), key)
+	rkey := "none yet"
+	if b.ResponseKey.KID != "" {
+		rkey = "kid " + b.ResponseKey.KID + ", created " + ago(b.ResponseKey.CreatedAt, now)
+		if b.ResponseKey.PreviousKID != "" {
+			rkey += "; previous kid " + b.ResponseKey.PreviousKID + " published until " + b.ResponseKey.PreviousNotAfter.UTC().Format(time.RFC3339)
+		}
+		if s := b.ResponseKey.SigningKID; s != "" && s != b.ResponseKey.KID {
+			rkey += "; signing with " + s + " until the control plane confirms the current key"
+		}
+	}
+	line("response key", word(b.ResponseKey.KID != ""), rkey)
 	auth := fmt.Sprintf("%d check(s)", b.Authentications.Total)
 	if b.Authentications.Total > 0 {
 		codes := make([]string, 0, len(b.Authentications.ByResult))

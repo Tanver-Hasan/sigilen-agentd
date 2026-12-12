@@ -183,12 +183,14 @@ func TestStatusTextShowsEveryDependency(t *testing.T) {
 		"tunnel        ok          running, ready, 4 connection(s), 0 restart(s), transport 2026.6.0",
 		"heartbeat     attention   1 consecutive failure(s), last error connect_failed, last success never, health report unknown",
 		"routes        ok          2 route(s) (agent 1, first_party 1)",
+		"route proxy   off         not configured",
 		"bridge        attention   127.0.0.1:7391, ldaps dc1, ldap unreachable 0s ago (bind_failed)",
 		"directory     ok          active_directory, 4 naming context(s)",
 		"round trip 80ms",
 		"last 1: median 30ms, p95 30ms, max 30ms; 0 in progress, 0 user(s) paused, last ok 0s ago",
 		"failing hop: " + status.HopServiceAccount,
 		"bridge key    attention   none yet",
+		"response key  attention   none yet",
 		"sign-ins      ok          1 check(s)",
 		"lockout       unknown     not read yet",
 	} {
@@ -200,7 +202,7 @@ func TestStatusTextShowsEveryDependency(t *testing.T) {
 	if !found {
 		t.Fatalf("no next steps:\n%s", text)
 	}
-	if n := strings.Count(deps, "\n"); n != 10 {
+	if n := strings.Count(deps, "\n"); n != 12 {
 		t.Fatalf("%d dependency lines:\n%s", n, text)
 	}
 	for _, code := range []string{status.ReasonHeartbeatFailing, status.ReasonLDAPUnreachable} {
@@ -250,6 +252,32 @@ func TestStatusTextShowsHealthReportAndSkew(t *testing.T) {
 	writeStatusText(&out, &snap, time.Now())
 	if !strings.Contains(out.String(), "health report stored, clock skew -3s") {
 		t.Fatalf("status text:\n%s", out.String())
+	}
+}
+
+func TestStatusTextShowsAgentVersionJudgement(t *testing.T) {
+	for _, tc := range []struct{ state, minimum, latest, want string }{
+		{status.AgentVersionUnsupported, "1.5.0", "1.6.0", "agent version unsupported (minimum 1.5.0): upgrade verifyx-agentd"},
+		{status.AgentVersionUpdateAvailable, "", "1.6.0", "update available (1.6.0)"},
+	} {
+		reg := status.New(status.Config{})
+		reg.HeartbeatResult(200, "")
+		reg.AgentVersionStatus(tc.state, tc.minimum, tc.latest)
+		snap := reg.Snapshot()
+		var out bytes.Buffer
+		writeStatusText(&out, &snap, time.Now())
+		if !strings.Contains(out.String(), tc.want) {
+			t.Fatalf("%s: status text:\n%s", tc.state, out.String())
+		}
+	}
+	reg := status.New(status.Config{})
+	reg.HeartbeatResult(200, "")
+	reg.AgentVersionStatus(status.AgentVersionCurrent, "", "")
+	snap := reg.Snapshot()
+	var out bytes.Buffer
+	writeStatusText(&out, &snap, time.Now())
+	if strings.Contains(out.String(), "update available") || strings.Contains(out.String(), "unsupported") {
+		t.Fatalf("current version shown as behind:\n%s", out.String())
 	}
 }
 
@@ -306,5 +334,40 @@ func TestStatusLockoutLine(t *testing.T) {
 	l = status.Lockout{Policy: "unreadable", ConfiguredMaxFailures: 5, EffectiveMaxFailures: 5, EffectiveCooldownSeconds: 900}
 	if w, d := lockoutWord(l), lockoutDetail(l); w != "attention" || !strings.Contains(d, "could not be read") {
 		t.Fatalf("%s %s", w, d)
+	}
+}
+
+func TestStatusRouteProxyLine(t *testing.T) {
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+	reg := status.New(status.Config{Version: "1.0.0", Now: func() time.Time { return now }})
+	confirmed := now.Add(-2 * time.Minute)
+	list := status.RouteProxyList{Allowing: true, ConfirmedAt: &confirmed}
+	reg.EnableRouteProxy(status.RouteProxyInfo{Listen: "127.0.0.1:7395", MaxAge: 10 * time.Minute}, func() status.RouteProxyList { return list })
+	text := func() string {
+		snap := reg.Snapshot()
+		var out bytes.Buffer
+		writeStatusText(&out, &snap, now)
+		return out.String()
+	}
+	if got := text(); !strings.Contains(got, "route proxy   not serving 127.0.0.1:7395") || !strings.Contains(got, status.ReasonRouteProxyNotForwarding) {
+		t.Fatalf("not serving:\n%s", got)
+	}
+	reg.RouteProxyServing(true)
+	reg.RouteProxyRequest("forwarded", "")
+	reg.RouteProxyRequest("refused", "unlisted_host")
+	if got := text(); !strings.Contains(got, "route proxy   enforcing   127.0.0.1:7395, list confirmed 2m0s ago; 1 forwarded, 1 refused, 0 upstream failure(s)") {
+		t.Fatalf("enforcing:\n%s", got)
+	}
+	list = status.RouteProxyList{Allowing: false, RefusingReason: "stale", ConfirmedAt: &confirmed}
+	if got := text(); !strings.Contains(got, "route proxy   refusing    127.0.0.1:7395, refusing every request (stale)") {
+		t.Fatalf("refusing:\n%s", got)
+	}
+	// status --json carries the section.
+	raw, err := json.Marshal(reg.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"route_proxy":{"enabled":true,"listen":"127.0.0.1:7395","max_age_seconds":600,"enforcing":true,"allowing":false,"refusing_reason":"stale"`) {
+		t.Fatalf("json: %s", raw)
 	}
 }

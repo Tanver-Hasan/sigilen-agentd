@@ -114,6 +114,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess *se
 		{"Started", at(snap.Agent.StartedAt)},
 		{"Connector", snap.Agent.ConnectorID},
 		{"Control plane", snap.Agent.ControlPlaneHost},
+		{"Route enforcement", routeEnforcement(snap.RouteProxy)},
 	}}
 	if len(snap.Agent.StuckLoops) > 0 {
 		v.Facts.State, v.Facts.Word = "bad", "Loop stuck"
@@ -307,6 +308,7 @@ func (s *Server) handleConnectionPage(w http.ResponseWriter, _ *http.Request, se
 	}
 	v.Heartbeat = badge(card{ID: "heartbeat-h", Name: "Heartbeat to the VerifyX control plane", State: hbState, Rows: []row{
 		{"Control plane", snap.Agent.ControlPlaneHost},
+		{"Route enforcement", routeEnforcement(snap.RouteProxy)},
 		{"Last heartbeat sent", when(cp.LastAttemptAt)},
 		{"Last heartbeat accepted", when(cp.LastSuccessAt)},
 		{"Round-trip time of the last heartbeat", rtt},
@@ -393,7 +395,7 @@ var resultMeanings = map[string]string{
 	bridge.ResultPasswordExpired:    "Password expired",
 	bridge.ResultMustChangePassword: "Password must be changed first",
 	bridge.ResultAccountExpired:     "Account expired",
-	bridge.ResultLogonNotPermitted:  "Sign-in not permitted (hours or workstation)",
+	bridge.ResultLogonNotPermitted:  "Sign-in not permitted (hours, workstation or account restriction)",
 	bridge.ResultDirectoryDown:      "The directory could not be reached",
 	bridge.ResultThrottled:          "Paused by the failure limit; the directory was not contacted",
 	"other":                         "Other result codes",
@@ -470,6 +472,7 @@ func (s *Server) handleActivityPage(w http.ResponseWriter, r *http.Request, sess
 
 type keysView struct {
 	Password card
+	Response card
 	Signing  card
 	KeyIDs   []string
 	KeyFile  string
@@ -505,6 +508,32 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 	pw.Rows = append(pw.Rows, row{"Grace period after a rotation", vs.PreviousKeyGrace.String() + " (hpke.previous_key_grace)"})
 	v.Password = pw
 
+	rk := b.ResponseKey
+	rc := card{ID: "resp-h", Name: "Response-signing key", Note: "The bridge signs every answer to an authenticated request with this key, so VerifyX can tell this agent's answers from forged or altered ones. The public key reaches VerifyX in the heartbeat, never through the tunnel."}
+	if rk.KID == "" {
+		rc.State, rc.Word = "off", "None yet"
+		rc.Rows = []row{{"Key id", "none yet (created when the bridge starts)"}}
+	} else {
+		rc.State, rc.Word = "ok", "Signing"
+		created, age := when(rk.CreatedAt), "unknown"
+		if rk.CreatedAt != nil {
+			age = humanAge(s.now().Sub(*rk.CreatedAt))
+		}
+		rc.Rows = []row{{"Key id (kid)", rk.KID}, {"Algorithm", "ES256 (P-256)"}, {"Created", created}, {"Age", age}}
+		switch {
+		case rk.SigningKID == "" || rk.SigningKID == rk.KID:
+			rc.Rows = append(rc.Rows, row{"Signing with", "this key"})
+		default:
+			rc.Rows = append(rc.Rows, row{"Signing with", rk.SigningKID + " (the previous key, until VerifyX confirms this key in a heartbeat answer)"})
+		}
+		if rk.PreviousKID != "" {
+			rc.Rows = append(rc.Rows, row{"Previous key id (published)", rk.PreviousKID}, row{"Previous key published until", when(rk.PreviousNotAfter)})
+		} else {
+			rc.Rows = append(rc.Rows, row{"Previous key", "none in its grace period"})
+		}
+	}
+	v.Response = rc
+
 	sign := card{ID: "jwks-h", Name: "Request-signing keys from VerifyX", Note: "Every request from VerifyX carries a token signed with one of these keys; the bridge refuses a request it cannot verify."}
 	switch {
 	case b.JWKS.LastFetchOK == nil:
@@ -525,4 +554,21 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 	p := s.basePage(sess, "Keys", "keys")
 	p.Body = v
 	s.render(w, http.StatusOK, "keys", p)
+}
+
+// routeEnforcement describes the route proxy in one line: whether forwarded
+// requests are checked against the route allow-list, and whether the list
+// in force lets anything through.
+func routeEnforcement(p status.RouteProxy) string {
+	counts := "; " + strconv.FormatUint(p.Requests.Forwarded, 10) + " forwarded, " +
+		strconv.FormatUint(p.Requests.Refused, 10) + " refused since start"
+	switch {
+	case !p.Enabled:
+		return "off: requests reach upstreams without a local allow-list check (run --route-proxy-listen)"
+	case !p.Enforcing:
+		return "configured on " + p.Listen + " but not serving: forwarded requests fail"
+	case !p.Allowing:
+		return "enforcing on " + p.Listen + ", refusing every request (" + orDash(p.RefusingReason) + ")" + counts
+	}
+	return "enforcing on " + p.Listen + "; list confirmed " + when(p.ListConfirmedAt) + counts
 }

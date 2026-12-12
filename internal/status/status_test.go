@@ -2,6 +2,7 @@ package status
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -69,7 +70,7 @@ func TestSnapshotJSONNamesAreStable(t *testing.T) {
 	if err := json.Unmarshal(raw, &top); err != nil {
 		t.Fatalf("%s: %v", raw, err)
 	}
-	if _, ok := top["generated_at"]; !ok || len(top) != 7 {
+	if _, ok := top["generated_at"]; !ok || len(top) != 8 {
 		t.Fatalf("top-level keys: %s", raw)
 	}
 	doc := map[string]map[string]any{}
@@ -86,10 +87,11 @@ func TestSnapshotJSONNamesAreStable(t *testing.T) {
 	want := map[string][]string{
 		"overall":       {"state", "reasons"},
 		"agent":         {"version", "os", "arch", "pid", "started_at", "uptime_seconds", "connector_id", "control_plane_host", "state_path", "stuck_loops"},
-		"control_plane": {"last_heartbeat_attempt_at", "last_heartbeat_success_at", "last_http_status", "consecutive_failures", "last_error_kind", "health_report", "clock_skew_seconds", "last_round_trip_ms", "round_trips"},
+		"control_plane": {"last_heartbeat_attempt_at", "last_heartbeat_success_at", "last_http_status", "consecutive_failures", "last_error_kind", "health_report", "agent_version", "clock_skew_seconds", "last_round_trip_ms", "round_trips"},
 		"routes":        {"count", "count_by_kind", "last_sync_attempt_at", "last_sync_success_at", "last_sync_error_kind", "fail_closed", "fail_closed_reason"},
 		"tunnel":        {"state", "restart_count", "last_exit_reason", "transport_version", "metrics_address", "ready", "connections", "last_metrics_read_at", "last_metrics_error_kind", "backoff_seconds", "next_start_at"},
-		"bridge":        {"enabled", "listen", "ldap_tls_mode", "ldap_server_name", "ldap_reachable", "ldap_checked_at", "ldap_error_kind", "directory_kind", "naming_contexts", "directory_info_read_at", "open_cursors", "jwks", "requests", "authentications", "hpke_key", "lockout"},
+		"bridge":        {"enabled", "listen", "ldap_tls_mode", "ldap_server_name", "ldap_reachable", "ldap_checked_at", "ldap_error_kind", "directory_kind", "naming_contexts", "directory_info_read_at", "open_cursors", "secret_attributes_dropped", "jwks", "requests", "authentications", "hpke_key", "response_key", "lockout"},
+		"route_proxy":   {"enabled", "listen", "max_age_seconds", "enforcing", "allowing", "refusing_reason", "list_confirmed_at", "requests"},
 	}
 	for section, keys := range want {
 		got, ok := doc[section]
@@ -351,6 +353,28 @@ func TestHealthReportAndClockSkew(t *testing.T) {
 	}
 }
 
+func TestAgentVersionIsAdvisory(t *testing.T) {
+	r, _ := newTestRegistry()
+	readyTunnel(r)
+	before := r.Snapshot()
+	if before.ControlPlane.AgentVersion != (AgentVersion{State: AgentVersionUnknown}) {
+		t.Fatalf("initial = %+v", before.ControlPlane.AgentVersion)
+	}
+	r.AgentVersionStatus(AgentVersionUnsupported, "1.5.0", "1.6.0")
+	s := r.Snapshot()
+	if s.ControlPlane.AgentVersion != (AgentVersion{AgentVersionUnsupported, "1.5.0", "1.6.0"}) {
+		t.Fatalf("agent version = %+v", s.ControlPlane.AgentVersion)
+	}
+	// The control plane refuses nothing on version, so the agent's own state does not change.
+	if s.Overall.State != before.Overall.State || !slices.Equal(s.Overall.Reasons, before.Overall.Reasons) {
+		t.Fatalf("overall changed: %+v -> %+v", before.Overall, s.Overall)
+	}
+	r.AgentVersionStatus("deprecated", "1.5.0", "1.6.0")
+	if got := r.Snapshot().ControlPlane.AgentVersion; got != (AgentVersion{State: AgentVersionUnknown}) {
+		t.Fatalf("unexpected state kept: %+v", got)
+	}
+}
+
 func TestBridgeAuthenticationsAndHPKEKey(t *testing.T) {
 	r := New(Config{Version: "1"})
 	for _, res := range []string{"ok", "ok", "invalid_credentials", ""} {
@@ -375,6 +399,24 @@ func TestBridgeAuthenticationsAndHPKEKey(t *testing.T) {
 	}
 	na = na.Add(time.Hour) // the snapshot holds its own copy
 	if !r.Snapshot().Bridge.HPKEKey.PreviousNotAfter.Equal(created.Add(24 * time.Hour)) {
+		t.Fatal("snapshot aliases the caller's time")
+	}
+}
+
+func TestBridgeResponseKey(t *testing.T) {
+	r := New(Config{Version: "1"})
+	if k := r.Snapshot().Bridge.ResponseKey; k.KID != "" || k.CreatedAt != nil {
+		t.Fatalf("response key before any = %+v", k)
+	}
+	created := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	na := created.Add(24 * time.Hour)
+	r.BridgeResponseKey("rk-new", created, "rk-old", &na)
+	k := r.Snapshot().Bridge.ResponseKey
+	if k.KID != "rk-new" || !k.CreatedAt.Equal(created) || k.PreviousKID != "rk-old" || !k.PreviousNotAfter.Equal(na) {
+		t.Fatalf("response key = %+v", k)
+	}
+	na = na.Add(time.Hour)
+	if !r.Snapshot().Bridge.ResponseKey.PreviousNotAfter.Equal(created.Add(24 * time.Hour)) {
 		t.Fatal("snapshot aliases the caller's time")
 	}
 }
@@ -431,5 +473,95 @@ func TestBridgeLockoutPolicy(t *testing.T) {
 	r.BridgeLockoutPolicy("unreadable", -1, -1, 5, 5, 900)
 	if l := r.Snapshot().Bridge.Lockout; l.DirectoryThreshold != nil || l.DirectoryDurationSeconds != nil || l.Reduced {
 		t.Fatalf("unreadable: %+v", l)
+	}
+}
+
+func TestSnapshotCountsDroppedSecretAttributes(t *testing.T) {
+	r := New(Config{Version: "1.0.0"})
+	if r.Snapshot().Bridge.SecretAttributesDropped != 0 {
+		t.Fatal("count before the bridge is enabled")
+	}
+	r.EnableBridge(BridgeInfo{Listen: "127.0.0.1:7391", SecretAttributesDropped: 3}, nil)
+	s := r.Snapshot()
+	if s.Bridge.SecretAttributesDropped != 3 {
+		t.Fatalf("count = %d", s.Bridge.SecretAttributesDropped)
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"secret_attributes_dropped":3`) {
+		t.Fatalf("json: %s", raw)
+	}
+	r.EnableBridge(BridgeInfo{SecretAttributesDropped: -1}, nil)
+	if r.Snapshot().Bridge.SecretAttributesDropped != 0 {
+		t.Fatal("negative count kept")
+	}
+}
+
+func TestRouteProxyState(t *testing.T) {
+	r, c := newTestRegistry()
+	readyTunnel(r)
+	if s := r.Snapshot(); s.RouteProxy.Enabled || s.Overall.State != OverallOK {
+		t.Fatalf("off by default: %+v %+v", s.RouteProxy, s.Overall)
+	}
+
+	confirmed := c.now().Add(-time.Minute)
+	list := RouteProxyList{Allowing: true, ConfirmedAt: &confirmed}
+	r.EnableRouteProxy(RouteProxyInfo{Listen: "127.0.0.1:7395", MaxAge: 10 * time.Minute}, func() RouteProxyList { return list })
+	s := r.Snapshot()
+	if !s.RouteProxy.Enabled || s.RouteProxy.Enforcing || s.RouteProxy.MaxAgeSeconds != 600 || s.RouteProxy.Listen != "127.0.0.1:7395" {
+		t.Fatalf("enabled, not serving yet: %+v", s.RouteProxy)
+	}
+	if s.Overall.State != OverallDegraded || !slices.Contains(s.Overall.Reasons, ReasonRouteProxyNotForwarding) {
+		t.Fatalf("not serving must degrade: %+v", s.Overall)
+	}
+
+	r.RouteProxyServing(true)
+	s = r.Snapshot()
+	if !s.RouteProxy.Enforcing || !s.RouteProxy.Allowing || s.RouteProxy.RefusingReason != "" || s.Overall.State != OverallOK {
+		t.Fatalf("serving and allowing: %+v %+v", s.RouteProxy, s.Overall)
+	}
+	if s.RouteProxy.ListConfirmedAt == nil || !s.RouteProxy.ListConfirmedAt.Equal(confirmed) {
+		t.Fatalf("confirmed at = %v", s.RouteProxy.ListConfirmedAt)
+	}
+
+	list = RouteProxyList{Allowing: false, RefusingReason: "stale", ConfirmedAt: &confirmed}
+	s = r.Snapshot()
+	if s.RouteProxy.Allowing || s.RouteProxy.RefusingReason != "stale" || !slices.Contains(s.Overall.Reasons, ReasonRouteProxyNotForwarding) {
+		t.Fatalf("refusing all: %+v %+v", s.RouteProxy, s.Overall)
+	}
+
+	r.RouteProxyRequest("forwarded", "")
+	r.RouteProxyRequest("upstream_failed", "")
+	r.RouteProxyRequest("refused", "unlisted_host")
+	r.RouteProxyRequest("refused", "Not A Code")
+	for i := range 40 {
+		r.RouteProxyRequest("refused", fmt.Sprintf("reason_%d", i))
+	}
+	q := r.Snapshot().RouteProxy.Requests
+	if q.Forwarded != 1 || q.UpstreamFailed != 1 || q.Refused != 42 || q.RefusedByReason["unlisted_host"] != 1 {
+		t.Fatalf("requests = %+v", q)
+	}
+	if len(q.RefusedByReason) > maxProxyReasons+1 || q.RefusedByReason["other"] == 0 {
+		t.Fatalf("refused_by_reason not bounded: %v", q.RefusedByReason)
+	}
+
+	r.RouteProxyServing(false)
+	if s := r.Snapshot(); s.RouteProxy.Enforcing {
+		t.Fatal("still enforcing after stop")
+	}
+}
+
+func TestBridgeResponseSigningKey(t *testing.T) {
+	r := New(Config{Version: "1"})
+	r.BridgeResponseSigningKey("rk-old")
+	r.BridgeResponseKey("rk-new", time.Now(), "rk-old", nil)
+	if k := r.Snapshot().Bridge.ResponseKey; k.SigningKID != "rk-old" || k.KID != "rk-new" {
+		t.Fatalf("response key = %+v", k)
+	}
+	r.BridgeResponseSigningKey("rk-new")
+	if k := r.Snapshot().Bridge.ResponseKey; k.SigningKID != "rk-new" {
+		t.Fatalf("response key = %+v", k)
 	}
 }

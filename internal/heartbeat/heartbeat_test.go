@@ -70,6 +70,13 @@ type recorder struct {
 	health  []string
 	skews   []time.Duration
 	rtts    []time.Duration
+	version []VersionStatus
+}
+
+func (r *recorder) AgentVersionStatus(state, minimum, latest string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.version = append(r.version, VersionStatus{state, minimum, latest})
 }
 
 func (r *recorder) HeartbeatRoundTrip(d time.Duration) {
@@ -371,6 +378,31 @@ func TestBridgeKeysShapeAndBound(t *testing.T) {
 	}
 }
 
+func TestBridgeResponseKeysShapeAndBound(t *testing.T) {
+	cp := newControlPlane(t)
+	s, _ := newSender(cp.srv.URL)
+	na := int64(1_800_086_400)
+	keys := []BridgeResponseKey{
+		{KID: "rk-new", Alg: "ES256", Crv: "P-256", X: "x-new", Y: "y-new", CreatedAt: 1_800_000_000},
+		{KID: "rk-old", Alg: "ES256", Crv: "P-256", X: "x-old", Y: "y-old", CreatedAt: 1_700_000_000, NotAfter: &na},
+		{KID: "rk-extra", Alg: "ES256", Crv: "P-256", X: "x", Y: "y", CreatedAt: 1},
+	}
+	s.send(context.Background(), Payload{BridgeKeys: []BridgeKey{{KID: "kid", KEM: 32, KDF: 1, AEAD: 3, PublicKey: "pub", CreatedAt: 1}}, BridgeResponseKeys: keys})
+	s.send(context.Background(), Payload{})
+	cp.mu.Lock()
+	defer cp.mu.Unlock()
+	want := `{"version":"1.4.0","bridge_keys":[{"kid":"kid","kem":32,"kdf":1,"aead":3,"public_key":"pub","created_at":1,"not_after":null}],` +
+		`"bridge_response_keys":[` +
+		`{"kid":"rk-new","alg":"ES256","crv":"P-256","x":"x-new","y":"y-new","created_at":1800000000,"not_after":null},` +
+		`{"kid":"rk-old","alg":"ES256","crv":"P-256","x":"x-old","y":"y-old","created_at":1700000000,"not_after":1800086400}]}`
+	if string(cp.bodies[0]) != want {
+		t.Fatalf("body = %s", cp.bodies[0])
+	}
+	if strings.Contains(string(cp.bodies[1]), "bridge_response_keys") {
+		t.Fatalf("bridge_response_keys sent without keys: %s", cp.bodies[1])
+	}
+}
+
 func TestRunTicksEveryIteration(t *testing.T) {
 	cp := newControlPlane(t)
 	s := New(cp.srv.URL, "con_1", "agt_test", "1.4.0", 10*time.Millisecond)
@@ -413,5 +445,123 @@ func TestRoundTripReportedOnlyWithAResponse(t *testing.T) {
 	}
 	if len(rec.results) != 2 || rec.results[1].status != 0 {
 		t.Fatalf("results = %v", rec.results)
+	}
+}
+
+func TestVersionStatusFromResponse(t *testing.T) {
+	cases := []struct {
+		name  string
+		reply string
+		want  VersionStatus
+	}{
+		{"unsupported", `{"ok":true,"health":"stored","version_status":{"state":"unsupported","minimum":"1.5.0","latest":"1.6.0"}}`,
+			VersionStatus{VersionUnsupported, "1.5.0", "1.6.0"}},
+		{"update available, no minimum", `{"health":"stored","version_status":{"state":"update_available","minimum":null,"latest":"1.6.0"}}`,
+			VersionStatus{VersionUpdateAvailable, "", "1.6.0"}},
+		{"current", `{"health":"stored","version_status":{"state":"current","minimum":null,"latest":null}}`,
+			VersionStatus{VersionCurrent, "", ""}},
+		{"older control plane", `{"ok":true,"health":"stored"}`, VersionStatus{State: VersionUnknown}},
+		{"empty body", ``, VersionStatus{State: VersionUnknown}},
+		{"unknown state", `{"version_status":{"state":"deprecated","latest":"9.9.9"}}`, VersionStatus{State: VersionUnknown}},
+		{"wrong shape", `{"version_status":"current"}`, VersionStatus{State: VersionUnknown}},
+		{"control characters and length are sanitised", `{"version_status":{"state":"update_available","latest":"1.6.0\n` + strings.Repeat("x", 80) + `"}}`,
+			VersionStatus{VersionUpdateAvailable, "", Printable("1.6.0\n"+strings.Repeat("x", 80), 64)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := newControlPlane(t)
+			cp.set(200, tc.reply, "")
+			s, rec := newSender(cp.srv.URL)
+			s.send(context.Background(), healthPayload())
+			if !slices.Equal(rec.version, []VersionStatus{tc.want}) {
+				t.Fatalf("version = %+v, want %+v", rec.version, tc.want)
+			}
+		})
+	}
+}
+
+func TestVersionStatusNotReportedAfterAFailedHeartbeat(t *testing.T) {
+	cp := newControlPlane(t)
+	cp.set(503, `{"version_status":{"state":"unsupported"}}`, "")
+	s, rec := newSender(cp.srv.URL)
+	s.send(context.Background(), healthPayload())
+	if len(rec.version) != 0 {
+		t.Fatalf("version reported after a failed heartbeat: %+v", rec.version)
+	}
+}
+
+func TestVersionChangeLoggedOnce(t *testing.T) {
+	logs := &lockedBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+	defer slog.SetDefault(prev)
+
+	cp := newControlPlane(t)
+	cp.set(200, `{"health":"stored","version_status":{"state":"unsupported","minimum":"1.5.0","latest":null}}`, "")
+	s, _ := newSender(cp.srv.URL)
+	for range 3 {
+		s.send(context.Background(), healthPayload())
+	}
+	if n := strings.Count(logs.String(), `"event":"agentd_version_unsupported"`); n != 1 {
+		t.Fatalf("unsupported warnings over 3 heartbeats = %d: %s", n, logs.String())
+	}
+	if !strings.Contains(logs.String(), `"minimum_version":"1.5.0"`) || !strings.Contains(logs.String(), `"version":"1.4.0"`) {
+		t.Fatalf("warning lacks the versions: %s", logs.String())
+	}
+	cp.set(200, `{"health":"stored","version_status":{"state":"update_available","minimum":null,"latest":"1.6.0"}}`, "")
+	s.send(context.Background(), healthPayload())
+	s.send(context.Background(), healthPayload())
+	if n := strings.Count(logs.String(), `"event":"agentd_update_available"`); n != 1 {
+		t.Fatalf("update notices = %d", n)
+	}
+	if strings.Contains(logs.String(), "agt_test") {
+		t.Fatal("the agent token reached the log")
+	}
+}
+
+// The bridge_response_keys result reaches the hook with the kids sent, for
+// every known value; anything else, an older body, a failed heartbeat and a
+// heartbeat without response keys do not confirm.
+func TestResponseKeysResultHook(t *testing.T) {
+	cp := newControlPlane(t)
+	s, _ := newSender(cp.srv.URL)
+	type call struct {
+		kids   []string
+		result string
+	}
+	var calls []call
+	s.SetResponseKeysHook(func(kids []string, result string) { calls = append(calls, call{kids, result}) })
+	keys := []BridgeResponseKey{{KID: "rk-new"}, {KID: "rk-old"}}
+	for _, c := range []struct{ reply, want string }{
+		{`{"ok":true,"bridge_response_keys":"stored"}`, KeysResultStored},
+		{`{"ok":true,"bridge_response_keys":"unchanged"}`, KeysResultUnchanged},
+		{`{"ok":true,"bridge_response_keys":"rejected"}`, KeysResultRejected},
+		{`{"ok":true,"bridge_response_keys":"absent"}`, KeysResultAbsent},
+		{`{"ok":true,"bridge_response_keys":"cleared"}`, KeysResultCleared},
+		{`{"ok":true,"bridge_response_keys":"STORED"}`, KeysResultUnknown},
+		{`{"ok":true,"bridge_response_keys":true}`, KeysResultUnknown},
+		{`{"ok":true}`, KeysResultUnknown},
+		{``, KeysResultUnknown},
+	} {
+		calls = nil
+		cp.set(http.StatusOK, c.reply, "")
+		s.send(context.Background(), Payload{BridgeResponseKeys: keys})
+		if len(calls) != 1 || calls[0].result != c.want || strings.Join(calls[0].kids, ",") != "rk-new,rk-old" {
+			t.Fatalf("reply %s: calls = %+v", c.reply, calls)
+		}
+	}
+	calls = nil
+	cp.set(http.StatusOK, `{"ok":true,"bridge_response_keys":"stored"}`, "")
+	s.send(context.Background(), Payload{})
+	cp.set(http.StatusInternalServerError, `{"bridge_response_keys":"stored"}`, "")
+	s.send(context.Background(), Payload{BridgeResponseKeys: keys})
+	if len(calls) != 0 {
+		t.Fatalf("hook called without keys or for a failed heartbeat: %+v", calls)
+	}
+	for r, want := range map[string]bool{KeysResultStored: true, KeysResultUnchanged: true, KeysResultRejected: false,
+		KeysResultAbsent: false, KeysResultCleared: false, KeysResultUnknown: false} {
+		if KeysAccepted(r) != want {
+			t.Fatalf("KeysAccepted(%q) = %v", r, !want)
+		}
 	}
 }

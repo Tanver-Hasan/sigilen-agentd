@@ -24,7 +24,9 @@ import (
 
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/console"
@@ -32,6 +34,7 @@ import (
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/enroll"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/healthreport"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/verifyx-agentd/internal/routeproxy"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
 	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
@@ -62,6 +65,8 @@ func main() {
 		err = cmdDoctor(os.Args[2:])
 	case "bundle":
 		err = cmdBundle(os.Args[2:])
+	case "diag":
+		err = cmdDiag(os.Args[2:], os.Stdout)
 	case "console":
 		err = cmdConsole(os.Args[2:], os.Stdout)
 	case "routes":
@@ -105,21 +110,24 @@ func usage() {
 	fmt.Fprintln(os.Stderr, usageText)
 }
 
-// usageText is the top-level help. The deprecated aliases (--token,
-// --token-file, the old transport flag and variable) still work but are not
-// listed here or in any command's -help.
+// usageText is the top-level help. The deprecated aliases (the old transport
+// flag and variable) still work but are not listed here or in any command's
+// -help.
 const usageText = `verifyx-agentd — VerifyX customer-network connector
 
 Usage:
   verifyx-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>]
   verifyx-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
   verifyx-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
+                        [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
                         [--status-listen <addr>] [--tunnel-metrics <addr|auto>] [--console-listen <addr>]
                         [--log-level debug|info|warn|error]
   verifyx-agentd status [--state <path>] [--json] [--live]
   verifyx-agentd doctor [--transport <path>] [--state <path>] [--control-plane <url>]
                         [--bridge-config <path>] [--json] [--verbose]
   verifyx-agentd bundle [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
+  verifyx-agentd diag   [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
+                        [--json] [--quick] [--no-directory] [--duration <15s..60s>]
   verifyx-agentd console url [--state <path>]
   verifyx-agentd routes [--state <path>] [--json]
   verifyx-agentd events [--state <path>] [--level <level>] [--event <text>] [--json]
@@ -139,32 +147,12 @@ func cmdEnroll(args []string) error {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
 	codeFlag := fs.String("code", "", "enrollment code shown in the VerifyX console (prefer --code-file: a flag value is visible in the process list)")
 	codeFile := fs.String("code-file", "", "read the enrollment code from this file; - reads standard input")
-	legacyFlag := fs.String("token", "", "deprecated alias of --code")
-	legacyFile := fs.String("token-file", "", "deprecated alias of --code-file")
 	controlPlane := fs.String("control-plane", os.Getenv("VERIFYX_CONTROL_PLANE"), "control plane base URL")
 	statePath := fs.String("state", "", "state file path (default ~/.verifyx-agentd/state.json)")
-	hideFlags(fs, "token", "token-file")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	value, file := *codeFlag, *codeFile
-	if *legacyFlag != "" {
-		deprecated("--token is deprecated; use --code-file (or --code)")
-		if value == "" {
-			value = *legacyFlag
-		} else {
-			return errors.New("use either --code or --token, not both")
-		}
-	}
-	if *legacyFile != "" {
-		deprecated("--token-file is deprecated; use --code-file")
-		if file == "" {
-			file = *legacyFile
-		} else {
-			return errors.New("use either --code-file or --token-file, not both")
-		}
-	}
-	code, err := resolveToken(value, file, os.Stdin)
+	code, err := resolveToken(*codeFlag, *codeFile, os.Stdin)
 	if err != nil {
 		return err
 	}
@@ -181,9 +169,10 @@ func cmdEnroll(args []string) error {
 }
 
 // enrollAndSave exchanges the enrollment code and writes the state file. The
-// transport credential stored is the control plane's transport_token when
-// it sent one, else the entered value (enroll.Response.TransportCredential).
-// Nothing secret is written to out or to any log.
+// transport credential stored is the control plane's transport_token, never
+// the entered code; enroll.Exchange refuses a value that is not a vxe_ code
+// before any request, and an answer without a transport_token, so nothing
+// is written then. Nothing secret is written to out or to any log.
 func enrollAndSave(ctx context.Context, controlPlane, code, path string, out io.Writer) error {
 	resp, err := enroll.Exchange(ctx, controlPlane, code)
 	if err != nil {
@@ -191,7 +180,7 @@ func enrollAndSave(ctx context.Context, controlPlane, code, path string, out io.
 	}
 	state := &config.State{
 		ConnectorID:  resp.ConnectorID,
-		TunnelToken:  resp.TransportCredential(code),
+		TunnelToken:  resp.TransportToken,
 		AgentToken:   resp.AgentToken,
 		ControlPlane: controlPlane,
 	}
@@ -212,10 +201,19 @@ func cmdRun(args []string) error {
 	statusListen := fs.String("status-listen", statusapi.DefaultListen, "loopback address of the local status listener; empty disables it")
 	tunnelMetrics := fs.String("tunnel-metrics", supervisor.MetricsAuto, "loopback address for the connector transport's metrics listener, or auto for a free port")
 	consoleListen := fs.String("console-listen", os.Getenv("VERIFYX_CONSOLE_LISTEN"), "loopback address of the local admin console (for example 127.0.0.1:7394); empty leaves it off")
+	routeProxyListen := fs.String("route-proxy-listen", os.Getenv("VERIFYX_ROUTE_PROXY_LISTEN"), "loopback address of the local route proxy that checks every forwarded request against the route allow-list (for example 127.0.0.1:7395); empty leaves it off")
+	routeProxyMaxAgeText := fs.String("route-proxy-max-age", envOr("VERIFYX_ROUTE_PROXY_MAX_AGE", routeproxy.DefaultMaxAge.String()), "how long the route proxy keeps forwarding on a route list VerifyX has not confirmed (1m to 24h)")
 	logLevel := fs.String("log-level", envOr("VERIFYX_LOG_LEVEL", "info"), "log level: debug, info, warn or error (debug also keeps the connector transport's raw output for the support bundle)")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	routeProxyMaxAge, err := time.ParseDuration(*routeProxyMaxAgeText)
+	if err == nil {
+		err = routeproxy.ValidateMaxAge(routeProxyMaxAge)
+	}
+	if err != nil {
+		return fmt.Errorf("--route-proxy-max-age: %w", err)
 	}
 	level, err := parseLogLevel(*logLevel)
 	if err != nil {
@@ -315,6 +313,18 @@ func cmdRun(args []string) error {
 		}
 	}()
 
+	// Route proxy: off unless --route-proxy-listen is set. Started after the
+	// first sync (so it does not refuse a list about to arrive) and before
+	// the heartbeat (so the first report describes it). A listen failure
+	// stops the run rather than leaving the operator's enforcement off.
+	if *routeProxyListen != "" {
+		stopProxy, err := startRouteProxy(ctx, *routeProxyListen, routeProxyMaxAge, store, reg)
+		if err != nil {
+			return fmt.Errorf("%w (unset --route-proxy-listen / VERIFYX_ROUTE_PROXY_LISTEN to disable it)", err)
+		}
+		defer stopProxy()
+	}
+
 	// Directory bridge: off unless a config is given. A config that does not
 	// load, or names another connector, stops the run rather than starting
 	// without the bridge the operator asked for.
@@ -322,6 +332,7 @@ func cmdRun(args []string) error {
 	var bcfg *bridge.Config
 	var bridgeSrv *bridge.Server
 	var bridgeKeys *credkey.Ring
+	var responseKeys *respkey.Ring
 	if *bridgeConfig != "" {
 		bcfg, err = bridge.LoadConfig(*bridgeConfig)
 		if err != nil {
@@ -339,7 +350,24 @@ func cmdRun(args []string) error {
 		}
 		bridgeKeys = ring
 		reportBridgeKeys(reg, ring)
-		srv, err := bridge.New(bcfg, bridge.Deps{Logger: slog.Default(), Version: version, Reporter: reg, Keys: ring})
+		// The response-signing key (VerifyX-Bridge-Signature) lives beside
+		// the state file too; created on first use, refused (never repaired)
+		// when not owner-only, rotated together with the HPKE key.
+		resp, err := respkey.LoadOrCreate(filepath.Join(filepath.Dir(path), respkey.FileName),
+			respkey.Options{Grace: time.Duration(bcfg.HPKE.PreviousKeyGrace)})
+		if err != nil {
+			return fmt.Errorf("bridge response-signing key: %w", err)
+		}
+		responseKeys = resp
+		reportResponseKeys(reg, resp)
+		// The account reference key (account_ref in verify-credentials
+		// replies) lives beside the state file too; created on first use,
+		// refused (never repaired) when not owner-only.
+		refs, err := accountref.LoadOrCreate(filepath.Join(filepath.Dir(path), accountref.FileName))
+		if err != nil {
+			return fmt.Errorf("bridge account reference key: %w", err)
+		}
+		srv, err := bridge.New(bcfg, bridge.Deps{Logger: slog.Default(), Version: version, Reporter: reg, Keys: ring, AccountRefs: refs, ResponseKeys: resp})
 		if err != nil {
 			return fmt.Errorf("bridge: %w", err)
 		}
@@ -348,6 +376,8 @@ func cmdRun(args []string) error {
 			Listen:         bcfg.Listen,
 			LDAPTLSMode:    bcfg.LDAP.TLSMode(),
 			LDAPServerName: bcfg.LDAP.EffectiveServerName(),
+
+			SecretAttributesDropped: len(bcfg.DroppedSecretAttributes()),
 		}, srv.OpenCursors)
 		reg.SetBridgeGauges(srv.InFlightChecks, srv.PausedUsers)
 		// Serve closes open paged searches and their LDAP connections when
@@ -368,6 +398,9 @@ func cmdRun(args []string) error {
 	sender := heartbeat.New(state.ControlPlane, state.ConnectorID, state.AgentToken, version, 30*time.Second)
 	sender.SetReporter(reg)
 	sender.SetTick(func() { reg.LoopTick(status.LoopHeartbeat) })
+	if responseKeys != nil {
+		sender.SetResponseKeysHook(responseKeysHook(reg, responseKeys))
+	}
 	go sender.Run(hbCtx, func() heartbeat.Payload {
 		// The full health report, clamped to the control plane's contract,
 		// and the bridge's HPKE public keys (re-read first, so a rotation by
@@ -380,6 +413,15 @@ func cmdRun(args []string) error {
 			}
 			reportBridgeKeys(reg, bridgeKeys)
 			p.BridgeKeys = heartbeatKeys(bridgeKeys.Keys())
+		}
+		if responseKeys != nil {
+			// Re-read first, so a rotation is signed with and published
+			// within one interval.
+			if err := responseKeys.Refresh(); err != nil {
+				slog.Error("bridge response key refresh failed", "event", "agentd_bridge_response_key_refresh_failed", "error_kind", "key_file")
+			}
+			reportResponseKeys(reg, responseKeys)
+			p.BridgeResponseKeys = heartbeatResponseKeys(responseKeys.Keys())
 		}
 		return p
 	})
@@ -413,7 +455,7 @@ func cmdRun(args []string) error {
 			},
 			Settings: console.Settings{
 				Version: version, Executable: agentExecutable(), StatePath: path, BridgeConfigPath: *bridgeConfig, Transport: sup.Binary(),
-				StatusListen: *statusListen, TunnelMetrics: *tunnelMetrics, ControlPlaneURL: state.ControlPlane,
+				StatusListen: *statusListen, TunnelMetrics: *tunnelMetrics, RouteProxyListen: *routeProxyListen, ControlPlaneURL: state.ControlPlane,
 			},
 			LastReport: lastReport.Load,
 			Logger:     slog.Default(),
@@ -484,6 +526,46 @@ func startConsole(ctx context.Context, addr, stateDir string, deps console.Deps)
 		cancel()
 		<-done
 	}, nil
+}
+
+// startRouteProxy listens on addr (loopback only) and serves the route proxy
+// over store until ctx is cancelled. The returned stop function shuts it
+// down and waits.
+func startRouteProxy(ctx context.Context, addr string, maxAge time.Duration, store *allowlist.Store, reg *status.Registry) (func(), error) {
+	ln, err := routeproxy.Listen(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	srv, err := routeproxy.New(ln, routeproxy.Config{Routes: store, MaxAge: maxAge, Logger: slog.Default(), Reporter: reg})
+	if err != nil {
+		_ = ln.Close()
+		return nil, err
+	}
+	reg.EnableRouteProxy(status.RouteProxyInfo{Listen: ln.Addr().String(), MaxAge: maxAge}, func() status.RouteProxyList {
+		return routeProxyList(srv.ListState())
+	})
+	pctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := srv.Serve(pctx); err != nil {
+			slog.Error("route proxy stopped", "event", "agentd_route_proxy_failed", "error_kind", "serve")
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}, nil
+}
+
+// routeProxyList adapts routeproxy.Server.ListState to the status registry.
+func routeProxyList(allowing bool, reason string, syncedAt time.Time) status.RouteProxyList {
+	l := status.RouteProxyList{Allowing: allowing, RefusingReason: reason}
+	if !syncedAt.IsZero() {
+		t := syncedAt.UTC()
+		l.ConfirmedAt = &t
+	}
+	return l
 }
 
 func reportRouteState(reg *status.Registry, store *allowlist.Store) {
@@ -572,6 +654,7 @@ func syncRoutes(ctx context.Context, store *allowlist.Store, state *config.State
 	}
 	reg.RouteSync(allowlist.ErrorKind(err))
 	reportRouteState(reg, store)
+	logRoutePersistFailures(state.ConnectorID, err)
 	if err != nil {
 		slog.Warn("route allow-list sync failed", "event", "agentd_routes_sync_failed",
 			"connector_id", state.ConnectorID, "routes", store.Count(),
@@ -660,7 +743,7 @@ func writeDoctorReport(w io.Writer, reports []doctor.Report, asJSON, verbose boo
 	return outcome
 }
 
-// maxTokenFileBytes caps what --token-file reads.
+// maxTokenFileBytes caps what --code-file reads.
 const maxTokenFileBytes = 64 << 10
 
 // resolveToken returns the enrollment code from --code or --code-file
@@ -720,5 +803,22 @@ func reportPreviousAgent(ctx context.Context, stateDir string) {
 	case statusapi.PreviousUnclean:
 		slog.Warn("the previous agent was stopped without a clean shutdown; its connector transport is stopped by the OS on Linux and Windows, but may still be running elsewhere",
 			"event", "agentd_previous_agent_unclean", "state", statusapi.PreviousUnclean)
+	}
+}
+
+// logRoutePersistFailures logs each write that failed while the route list
+// was emptied to fail closed (the step only; the running agent already
+// denies every route).
+func logRoutePersistFailures(connectorID string, err error) {
+	var joined interface{ Unwrap() []error }
+	if !errors.As(err, &joined) {
+		return
+	}
+	for _, e := range joined.Unwrap() {
+		var pe *allowlist.PersistError
+		if errors.As(e, &pe) {
+			slog.Error("route allow-list fail-closed state could not be fully persisted",
+				"event", "agentd_routes_persist_failed", "connector_id", connectorID, "step", pe.Step)
+		}
 	}
 }

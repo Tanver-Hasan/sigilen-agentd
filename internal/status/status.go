@@ -32,6 +32,10 @@
 //	control_plane.last_error_kind     short code ("timeout", "connect_failed", "http_status", ...), "" after a success
 //	control_plane.health_report       what the control plane did with the last health report:
 //	                                  "stored" | "rejected" | "absent" | "unknown" (older control plane, or none yet)
+//	control_plane.agent_version       the control plane's judgement of this agent's version from the last
+//	                                  recorded heartbeat: {"state": "current" | "update_available" |
+//	                                  "unsupported" | "unknown", "minimum", "latest"} (versions "" when not
+//	                                  given). Advisory: it never changes overall.
 //	control_plane.clock_skew_seconds  local clock minus the control plane's, from the last successful
 //	                                  heartbeat's Date header (round-trip midpoint); null until measured
 //	control_plane.last_round_trip_ms  round-trip time of the last heartbeat that got an HTTP response; null before
@@ -42,6 +46,18 @@
 //	routes.last_sync_error_kind       short code, "" after a success
 //	routes.fail_closed                true when the list was emptied to deny all
 //	routes.fail_closed_reason         "load_failed" | "unauthorized" | "forbidden" | "not_found" | "invalid_response" | ""
+//	route_proxy.enabled               true when run has --route-proxy-listen (off by default)
+//	route_proxy.listen                its loopback address; "" when off
+//	route_proxy.max_age_seconds       how long a list the control plane has not confirmed stays in force
+//	route_proxy.enforcing             true while the proxy is serving: every request through it is checked
+//	                                  against the allow-list (false when off or stopped)
+//	route_proxy.allowing              true when the list in force lets listed routes through; false when every
+//	                                  request is refused
+//	route_proxy.refusing_reason       "no_list" | "stale" | "fail_closed" when not allowing, else ""
+//	route_proxy.list_confirmed_at     when the control plane last confirmed the list (a successful sync, or the
+//	                                  persisted file's time after a restart); null when never
+//	route_proxy.requests.forwarded, route_proxy.requests.refused, route_proxy.requests.upstream_failed
+//	route_proxy.requests.refused_by_reason  {"<routeproxy reason code>": n} (bounded; extra codes count as "other")
 //	tunnel.state                      "starting" | "running" | "backing_off" | "stopped"
 //	tunnel.restart_count              connector transport restarts since the agent started
 //	tunnel.last_exit_reason           "exit_code_<n>" | "exited_cleanly" | "killed" | "start_failed" | ""
@@ -62,6 +78,9 @@
 //	bridge.naming_contexts            naming contexts the directory publishes (count only)
 //	bridge.directory_info_read_at     when the rootDSE was last read
 //	bridge.open_cursors               open paged searches
+//	bridge.secret_attributes_dropped  never-returned (secret-bearing) names the config listed in
+//	                                  ldap.allowed_attributes and the bridge dropped (count only;
+//	                                  "config show" and doctor name them)
 //	bridge.jwks.last_fetch_at, bridge.jwks.last_fetch_ok (null before the first fetch),
 //	bridge.jwks.last_success_at, bridge.jwks.key_count
 //	bridge.jwks.key_ids               ids of the issuer's usable request-signing keys (public; at most
@@ -78,6 +97,11 @@
 //	bridge.authentications.throttled_users  users the failure throttle is pausing now (a count; never who)
 //	bridge.hpke_key.kid, bridge.hpke_key.created_at   the current password-encryption key ("" / null when none)
 //	bridge.hpke_key.previous_kid, bridge.hpke_key.previous_not_after   the rotated-out key during its grace period
+//	bridge.response_key.kid, bridge.response_key.created_at   the current response-signing key ("" / null when none)
+//	bridge.response_key.previous_kid, bridge.response_key.previous_not_after   the rotated-out key, still published
+//	                                  (signing only until the control plane confirms the new key) during its grace period
+//	bridge.response_key.signing_kid   the key that signs responses now: the newest key the control plane
+//	                                  confirmed, else the current key ("" when none)
 //	bridge.lockout.policy             directory lockout policy the bridge read: "domain" | "unreadable" |
 //	                                  "not_active_directory" | "unknown" (not read yet)
 //	bridge.lockout.directory_threshold            the domain's lockoutThreshold (0: never locks); null when unknown
@@ -110,6 +134,8 @@
 //	heartbeat_failing         control_plane.consecutive_failures >= HeartbeatFailureThreshold,
 //	                          or no heartbeat has succeeded yet and the last one failed
 //	routes_fail_closed        routes.fail_closed
+//	route_proxy_not_forwarding  route_proxy.enabled and not (route_proxy.enforcing and
+//	                          route_proxy.allowing): the proxy is not serving, or refuses every request
 //	ldap_unreachable          bridge.enabled and bridge.ldap_reachable is false
 //	jwks_unavailable          bridge.enabled and bridge.jwks.last_fetch_ok is false
 //	clock_skew                |control_plane.clock_skew_seconds| > MaxClockSkewSeconds (the bridge's
@@ -150,15 +176,16 @@ const (
 
 // Reason codes in overall.reasons.
 const (
-	ReasonTunnelStopped          = "tunnel_stopped"
-	ReasonTunnelNotRunning       = "tunnel_not_running"
-	ReasonTunnelNotReady         = "tunnel_not_ready"
-	ReasonTunnelReadinessUnknown = "tunnel_readiness_unknown"
-	ReasonHeartbeatFailing       = "heartbeat_failing"
-	ReasonRoutesFailClosed       = "routes_fail_closed"
-	ReasonLDAPUnreachable        = "ldap_unreachable"
-	ReasonJWKSUnavailable        = "jwks_unavailable"
-	ReasonClockSkew              = "clock_skew"
+	ReasonTunnelStopped           = "tunnel_stopped"
+	ReasonTunnelNotRunning        = "tunnel_not_running"
+	ReasonTunnelNotReady          = "tunnel_not_ready"
+	ReasonTunnelReadinessUnknown  = "tunnel_readiness_unknown"
+	ReasonHeartbeatFailing        = "heartbeat_failing"
+	ReasonRoutesFailClosed        = "routes_fail_closed"
+	ReasonLDAPUnreachable         = "ldap_unreachable"
+	ReasonJWKSUnavailable         = "jwks_unavailable"
+	ReasonClockSkew               = "clock_skew"
+	ReasonRouteProxyNotForwarding = "route_proxy_not_forwarding"
 )
 
 // HeartbeatFailureThreshold is how many consecutive failed heartbeats (one
@@ -191,6 +218,7 @@ type Snapshot struct {
 	Routes       Routes       `json:"routes"`
 	Tunnel       Tunnel       `json:"tunnel"`
 	Bridge       Bridge       `json:"bridge"`
+	RouteProxy   RouteProxy   `json:"route_proxy"`
 }
 
 // Overall is the summary state and the reason codes behind it.
@@ -215,16 +243,32 @@ type Agent struct {
 
 // ControlPlane is the heartbeat's view of the control plane.
 type ControlPlane struct {
-	LastAttemptAt       *time.Time  `json:"last_heartbeat_attempt_at"`
-	LastSuccessAt       *time.Time  `json:"last_heartbeat_success_at"`
-	LastHTTPStatus      int         `json:"last_http_status"`
-	ConsecutiveFailures int         `json:"consecutive_failures"`
-	LastErrorKind       string      `json:"last_error_kind"`
-	HealthReport        string      `json:"health_report"`
-	ClockSkewSeconds    *int64      `json:"clock_skew_seconds"`
-	LastRoundTripMS     *int64      `json:"last_round_trip_ms"`
-	RoundTrips          []RoundTrip `json:"round_trips"`
+	LastAttemptAt       *time.Time   `json:"last_heartbeat_attempt_at"`
+	LastSuccessAt       *time.Time   `json:"last_heartbeat_success_at"`
+	LastHTTPStatus      int          `json:"last_http_status"`
+	ConsecutiveFailures int          `json:"consecutive_failures"`
+	LastErrorKind       string       `json:"last_error_kind"`
+	HealthReport        string       `json:"health_report"`
+	AgentVersion        AgentVersion `json:"agent_version"`
+	ClockSkewSeconds    *int64       `json:"clock_skew_seconds"`
+	LastRoundTripMS     *int64       `json:"last_round_trip_ms"`
+	RoundTrips          []RoundTrip  `json:"round_trips"`
 }
+
+// AgentVersion is the control plane's judgement of this agent's version.
+type AgentVersion struct {
+	State   string `json:"state"`
+	Minimum string `json:"minimum"`
+	Latest  string `json:"latest"`
+}
+
+// Agent version states in control_plane.agent_version.state.
+const (
+	AgentVersionCurrent         = "current"
+	AgentVersionUpdateAvailable = "update_available"
+	AgentVersionUnsupported     = "unsupported"
+	AgentVersionUnknown         = "unknown"
+)
 
 // Routes is the route allow-list's state.
 type Routes struct {
@@ -254,22 +298,26 @@ type Tunnel struct {
 
 // Bridge is the directory bridge's state.
 type Bridge struct {
-	Enabled         bool            `json:"enabled"`
-	Listen          string          `json:"listen"`
-	LDAPTLSMode     string          `json:"ldap_tls_mode"`
-	LDAPServerName  string          `json:"ldap_server_name"`
-	LDAPReachable   *bool           `json:"ldap_reachable"`
-	LDAPCheckedAt   *time.Time      `json:"ldap_checked_at"`
-	LDAPErrorKind   string          `json:"ldap_error_kind"`
-	DirectoryKind   string          `json:"directory_kind"`
-	NamingContexts  int             `json:"naming_contexts"`
-	DirectoryInfoAt *time.Time      `json:"directory_info_read_at"`
-	OpenCursors     int             `json:"open_cursors"`
-	JWKS            JWKS            `json:"jwks"`
-	Requests        Requests        `json:"requests"`
-	Authentications Authentications `json:"authentications"`
-	HPKEKey         HPKEKey         `json:"hpke_key"`
-	Lockout         Lockout         `json:"lockout"`
+	Enabled         bool       `json:"enabled"`
+	Listen          string     `json:"listen"`
+	LDAPTLSMode     string     `json:"ldap_tls_mode"`
+	LDAPServerName  string     `json:"ldap_server_name"`
+	LDAPReachable   *bool      `json:"ldap_reachable"`
+	LDAPCheckedAt   *time.Time `json:"ldap_checked_at"`
+	LDAPErrorKind   string     `json:"ldap_error_kind"`
+	DirectoryKind   string     `json:"directory_kind"`
+	NamingContexts  int        `json:"naming_contexts"`
+	DirectoryInfoAt *time.Time `json:"directory_info_read_at"`
+	OpenCursors     int        `json:"open_cursors"`
+	// SecretAttributesDropped counts the never-returned names dropped from
+	// ldap.allowed_attributes when the config was loaded.
+	SecretAttributesDropped int             `json:"secret_attributes_dropped"`
+	JWKS                    JWKS            `json:"jwks"`
+	Requests                Requests        `json:"requests"`
+	Authentications         Authentications `json:"authentications"`
+	HPKEKey                 HPKEKey         `json:"hpke_key"`
+	ResponseKey             ResponseKey     `json:"response_key"`
+	Lockout                 Lockout         `json:"lockout"`
 }
 
 // Lockout is the directory lockout policy the bridge read and the failure
@@ -305,6 +353,16 @@ type HPKEKey struct {
 	PreviousNotAfter *time.Time `json:"previous_not_after"`
 }
 
+// ResponseKey describes the bridge's response-signing key (public facts
+// only).
+type ResponseKey struct {
+	KID              string     `json:"kid"`
+	CreatedAt        *time.Time `json:"created_at"`
+	PreviousKID      string     `json:"previous_kid"`
+	PreviousNotAfter *time.Time `json:"previous_not_after"`
+	SigningKID       string     `json:"signing_kid"`
+}
+
 // JWKS is the bridge's issuer key cache state.
 type JWKS struct {
 	LastFetchAt   *time.Time `json:"last_fetch_at"`
@@ -329,11 +387,52 @@ type RouteState struct {
 	FailClosedReason string
 }
 
+// RouteProxy is the local route proxy's state (see the package comment).
+type RouteProxy struct {
+	Enabled         bool               `json:"enabled"`
+	Listen          string             `json:"listen"`
+	MaxAgeSeconds   int64              `json:"max_age_seconds"`
+	Enforcing       bool               `json:"enforcing"`
+	Allowing        bool               `json:"allowing"`
+	RefusingReason  string             `json:"refusing_reason"`
+	ListConfirmedAt *time.Time         `json:"list_confirmed_at"`
+	Requests        RouteProxyRequests `json:"requests"`
+}
+
+// RouteProxyRequests counts the route proxy's decisions since the agent
+// started.
+type RouteProxyRequests struct {
+	Forwarded       uint64            `json:"forwarded"`
+	Refused         uint64            `json:"refused"`
+	UpstreamFailed  uint64            `json:"upstream_failed"`
+	RefusedByReason map[string]uint64 `json:"refused_by_reason"`
+}
+
+// RouteProxyInfo is the route proxy's static configuration.
+type RouteProxyInfo struct {
+	Listen string
+	MaxAge time.Duration
+}
+
+// RouteProxyList is the route proxy's view of the allow-list in force.
+type RouteProxyList struct {
+	// Allowing is false when every request is refused.
+	Allowing bool
+	// RefusingReason is "no_list", "stale" or "fail_closed" when not
+	// Allowing.
+	RefusingReason string
+	// ConfirmedAt is when the control plane last confirmed the list; nil
+	// when it never has.
+	ConfirmedAt *time.Time
+}
+
 // BridgeInfo is the bridge's static configuration shown in the snapshot.
 type BridgeInfo struct {
 	Listen         string
 	LDAPTLSMode    string
 	LDAPServerName string
+	// SecretAttributesDropped is len(bridge.Config.DroppedSecretAttributes()).
+	SecretAttributesDropped int
 }
 
 // Config configures a Registry.
@@ -356,15 +455,19 @@ type Registry struct {
 	events *EventRing
 	debug  lineRing
 
-	mu          sync.Mutex
-	agent       Agent
-	cp          ControlPlane
-	cpEverOK    bool
-	routes      Routes
-	tunnel      Tunnel
-	bridge      Bridge
-	cursorGauge func() int
-	loops       map[string]*loopState
+	mu         sync.Mutex
+	agent      Agent
+	cp         ControlPlane
+	cpEverOK   bool
+	routes     Routes
+	tunnel     Tunnel
+	bridge     Bridge
+	routeProxy RouteProxy
+	// routeProxyList, when not nil, is called (without the lock held) on
+	// every snapshot for the route proxy's view of the allow-list.
+	routeProxyList func() RouteProxyList
+	cursorGauge    func() int
+	loops          map[string]*loopState
 
 	inFlightGauge  func() int
 	throttledGauge func() int
@@ -397,9 +500,10 @@ func New(cfg Config) *Registry {
 			ControlPlaneHost: hostOnly(cfg.ControlPlane),
 			StatePath:        cfg.StatePath,
 		},
-		cp:     ControlPlane{HealthReport: HealthReportUnknown},
-		routes: Routes{CountByKind: emptyKinds()},
-		tunnel: Tunnel{State: TunnelStarting},
+		cp:         ControlPlane{HealthReport: HealthReportUnknown, AgentVersion: AgentVersion{State: AgentVersionUnknown}},
+		routes:     Routes{CountByKind: emptyKinds()},
+		routeProxy: RouteProxy{Requests: RouteProxyRequests{RefusedByReason: map[string]uint64{}}},
+		tunnel:     Tunnel{State: TunnelStarting},
 		bridge: Bridge{Requests: Requests{DeniedByReason: map[string]uint64{}}, Authentications: Authentications{ByResult: map[string]uint64{}},
 			Lockout: Lockout{Policy: "unknown"}},
 		loops:      map[string]*loopState{},
@@ -441,6 +545,20 @@ func (r *Registry) HealthReportResult(result string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.cp.HealthReport = result
+}
+
+// AgentVersionStatus records the control plane's judgement of this agent's
+// version; an unexpected state is "unknown" and drops the versions. It
+// implements heartbeat.Reporter.
+func (r *Registry) AgentVersionStatus(state, minimum, latest string) {
+	switch state {
+	case AgentVersionCurrent, AgentVersionUpdateAvailable, AgentVersionUnsupported:
+	default:
+		state, minimum, latest = AgentVersionUnknown, "", ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cp.AgentVersion = AgentVersion{State: state, Minimum: minimum, Latest: latest}
 }
 
 // ClockSkew records the measured skew (local minus control plane), rounded
@@ -559,6 +677,7 @@ func (r *Registry) EnableBridge(info BridgeInfo, openCursors func() int) {
 	r.bridge.Listen = info.Listen
 	r.bridge.LDAPTLSMode = info.LDAPTLSMode
 	r.bridge.LDAPServerName = info.LDAPServerName
+	r.bridge.SecretAttributesDropped = max(0, info.SecretAttributesDropped)
 	r.cursorGauge = openCursors
 }
 
@@ -615,6 +734,23 @@ func (r *Registry) BridgeHPKEKey(kid string, createdAt time.Time, previousKID st
 	defer r.mu.Unlock()
 	c := createdAt.UTC()
 	r.bridge.HPKEKey = HPKEKey{KID: kid, CreatedAt: &c, PreviousKID: previousKID, PreviousNotAfter: copyTime(previousNotAfter)}
+}
+
+// BridgeResponseKey records the bridge's current response-signing key and,
+// during its grace period, the previous one (previousKID "" when none).
+func (r *Registry) BridgeResponseKey(kid string, createdAt time.Time, previousKID string, previousNotAfter *time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := createdAt.UTC()
+	r.bridge.ResponseKey = ResponseKey{KID: kid, CreatedAt: &c, PreviousKID: previousKID, PreviousNotAfter: copyTime(previousNotAfter),
+		SigningKID: r.bridge.ResponseKey.SigningKID}
+}
+
+// BridgeResponseSigningKey records which response-signing key signs now.
+func (r *Registry) BridgeResponseSigningKey(kid string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bridge.ResponseKey.SigningKID = kid
 }
 
 // BridgeLDAPHealth records the result of a directory health check: errKind
@@ -675,6 +811,8 @@ func (r *Registry) Snapshot() Snapshot {
 	lat := r.latencies.values()
 	everOK := r.cpEverOK
 	gauge, inFlight, throttled := r.cursorGauge, r.inFlightGauge, r.throttledGauge
+	proxyList := r.routeProxyList
+	s.RouteProxy = copyRouteProxy(r.routeProxy)
 	r.mu.Unlock()
 
 	s.Bridge.Authentications.Latency = Percentiles(lat)
@@ -687,6 +825,15 @@ func (r *Registry) Snapshot() Snapshot {
 	}
 	if throttled != nil {
 		s.Bridge.Authentications.ThrottledUsers = throttled()
+	}
+	if proxyList != nil {
+		l := proxyList()
+		s.RouteProxy.Allowing = l.Allowing
+		s.RouteProxy.RefusingReason = ""
+		if !l.Allowing {
+			s.RouteProxy.RefusingReason = l.RefusingReason
+		}
+		s.RouteProxy.ListConfirmedAt = copyTime(l.ConfirmedAt)
 	}
 	s.Agent.UptimeSeconds = int64(now.Sub(s.Agent.StartedAt) / time.Second)
 	s.Overall = evaluate(&s, everOK)
@@ -726,6 +873,9 @@ func evaluate(s *Snapshot, heartbeatEverOK bool) Overall {
 	}
 	if s.Routes.FailClosed {
 		degraded = append(degraded, ReasonRoutesFailClosed)
+	}
+	if rp := s.RouteProxy; rp.Enabled && (!rp.Enforcing || !rp.Allowing) {
+		degraded = append(degraded, ReasonRouteProxyNotForwarding)
 	}
 	if s.Bridge.Enabled {
 		if s.Bridge.LDAPReachable != nil && !*s.Bridge.LDAPReachable {
@@ -815,6 +965,8 @@ func copyBridge(b Bridge) Bridge {
 	b.Authentications.ByResult = by
 	b.HPKEKey.CreatedAt = copyTime(b.HPKEKey.CreatedAt)
 	b.HPKEKey.PreviousNotAfter = copyTime(b.HPKEKey.PreviousNotAfter)
+	b.ResponseKey.CreatedAt = copyTime(b.ResponseKey.CreatedAt)
+	b.ResponseKey.PreviousNotAfter = copyTime(b.ResponseKey.PreviousNotAfter)
 	b.Lockout.DirectoryThreshold = copyInt(b.Lockout.DirectoryThreshold)
 	b.Lockout.DirectoryDurationSeconds = copyInt(b.Lockout.DirectoryDurationSeconds)
 	b.Lockout.ReadAt = copyTime(b.Lockout.ReadAt)
@@ -844,4 +996,61 @@ func (r *Registry) BridgeLockoutPolicy(policy string, threshold, durationSeconds
 		l.DirectoryDurationSeconds = &durationSeconds
 	}
 	r.bridge.Lockout = l
+}
+
+// maxProxyReasons bounds route_proxy.requests.refused_by_reason.
+const maxProxyReasons = 32
+
+// EnableRouteProxy marks the route proxy as configured. list, when not nil,
+// is called (without the registry lock held) on every snapshot.
+func (r *Registry) EnableRouteProxy(info RouteProxyInfo, list func() RouteProxyList) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.routeProxy.Enabled = true
+	r.routeProxy.Listen = info.Listen
+	r.routeProxy.MaxAgeSeconds = int64(info.MaxAge / time.Second)
+	r.routeProxyList = list
+}
+
+// RouteProxyServing records that the route proxy started or stopped
+// serving. It implements routeproxy.Reporter.
+func (r *Registry) RouteProxyServing(serving bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.routeProxy.Enforcing = serving && r.routeProxy.Enabled
+}
+
+// RouteProxyRequest counts one route proxy decision: outcome is
+// "forwarded", "refused" or "upstream_failed"; reason is the refusal reason.
+// It implements routeproxy.Reporter.
+func (r *Registry) RouteProxyRequest(outcome, reason string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	q := &r.routeProxy.Requests
+	switch outcome {
+	case "forwarded":
+		q.Forwarded++
+	case "upstream_failed":
+		q.UpstreamFailed++
+	case "refused":
+		q.Refused++
+		reason = code(reason)
+		if reason == "" {
+			reason = "unknown"
+		}
+		if _, known := q.RefusedByReason[reason]; !known && len(q.RefusedByReason) >= maxProxyReasons {
+			reason = "other"
+		}
+		q.RefusedByReason[reason]++
+	}
+}
+
+func copyRouteProxy(p RouteProxy) RouteProxy {
+	p.ListConfirmedAt = copyTime(p.ListConfirmedAt)
+	by := make(map[string]uint64, len(p.Requests.RefusedByReason))
+	for k, v := range p.Requests.RefusedByReason {
+		by[k] = v
+	}
+	p.Requests.RefusedByReason = by
+	return p
 }
