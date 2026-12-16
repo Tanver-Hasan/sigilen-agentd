@@ -1,11 +1,11 @@
-# verifyx-agentd
+# sigilen-agentd
 
-`verifyx-agentd` is the VerifyX connector agent. You run it inside your own network. It lets a VerifyX tenant reach private services, such as an internal API or an Active Directory domain controller, without opening any inbound firewall port.
+`sigilen-agentd` is the Sigilen connector agent. You run it inside your own network. It lets a Sigilen tenant reach private services, such as an internal API or an Active Directory domain controller, without opening any inbound firewall port.
 
 It is a small Go daemon that:
 
-- runs the **connector transport** (`verifyx-transport`, shipped with the agent), which dials **out** to the VerifyX connector network;
-- enrolls with the VerifyX control plane and sends a heartbeat with a small health report (overall state and reason codes, tunnel readiness, route and bridge counts, uptime, OS and architecture, clock skew), so the VerifyX console can show how the connector is doing. The report carries no paths, host names, directory data or error text;
+- runs the **connector transport** (`sigilen-transport`, shipped with the agent), which dials **out** to the Sigilen connector network;
+- enrolls with the Sigilen control plane and sends a heartbeat with a small health report (overall state and reason codes, tunnel readiness, route and bridge counts, uptime, OS and architecture, clock skew), so the Sigilen console can show how the connector is doing. The report carries no paths, host names, directory data or error text;
 - keeps the list of routes the control plane has declared for this connector, and empties it if that list is ever invalid or the connector is revoked;
 - optionally runs a **directory bridge** (preview): a loopback-only HTTP server that turns a narrow, authenticated API into LDAP calls against your directory over LDAPS or StartTLS.
 
@@ -43,7 +43,7 @@ Everything starts from inside your network. The agent opens outbound connections
 
 ```mermaid
 flowchart LR
-  subgraph vx["VerifyX"]
+  subgraph vx["Sigilen"]
     console["Console<br/>(tenant admin)"]
     cp["Control plane"]
     tenant["Your tenant's<br/>authorization server"]
@@ -51,8 +51,8 @@ flowchart LR
   end
   subgraph yours["Your network"]
     subgraph host["Agent host"]
-      agent["verifyx-agentd"]
-      transport["verifyx-transport"]
+      agent["sigilen-agentd"]
+      transport["sigilen-transport"]
       bridge["Directory bridge<br/>127.0.0.1 only"]
     end
     dir[("Directory<br/>AD / LDAP")]
@@ -74,21 +74,21 @@ flowchart LR
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
-| `verifyx-agentd` | Your host | Enrolls, sends the heartbeat, keeps the route list, starts and watches the transport, and runs the directory bridge when you configure one. |
-| `verifyx-transport` | Your host, started by the agent | Holds the outbound tunnel to the VerifyX connector network and hands requests that arrive through it to a local address. It ships with the agent, is pinned to a verified version, and does not update itself. |
+| `sigilen-agentd` | Your host | Enrolls, sends the heartbeat, keeps the route list, starts and watches the transport, and runs the directory bridge when you configure one. |
+| `sigilen-transport` | Your host, started by the agent | Holds the outbound tunnel to the Sigilen connector network and hands requests that arrive through it to a local address. It ships with the agent, is pinned to a verified version, and does not update itself. |
 | Directory bridge (optional) | Your host, loopback only | Turns a small authenticated HTTP API into LDAP calls against your directory. |
-| Control plane | VerifyX | Creates connectors, accepts enrollment and heartbeats, and declares which private routes exist for a connector. |
-| Your tenant's authorization server | VerifyX | Signs each request it sends to the bridge, and encrypts sign-in passwords so that only your agent can read them. |
+| Control plane | Sigilen | Creates connectors, accepts enrollment and heartbeats, and declares which private routes exist for a connector. |
+| Your tenant's authorization server | Sigilen | Signs each request it sends to the bridge, and encrypts sign-in passwords so that only your agent can read them. |
 
 ### 1. Enrollment (once per host)
 
-1. A tenant owner creates a connector in the VerifyX console and reveals a single-use **enrollment code**.
-2. You run `verifyx-agentd enroll` on a host in your network and give it the code. The agent sends the code to the control plane over HTTPS.
+1. A tenant owner creates a connector in the Sigilen console and reveals a single-use **enrollment code**.
+2. You run `sigilen-agentd enroll` on a host in your network and give it the code. The agent sends the code to the control plane over HTTPS.
 3. The control plane answers with two credentials: one the agent uses for its own calls, and one the transport uses for the tunnel. The agent writes both to its state file, readable only by the agent's account. The enrollment code is not kept, and cannot be used again.
 
 ### 2. Running
 
-`verifyx-agentd run` then does four things for as long as it runs:
+`sigilen-agentd run` then does four things for as long as it runs:
 
 - starts the transport, which dials out and keeps the tunnel open, and restarts it if it stops;
 - sends a heartbeat with a small health report every 30 seconds, on its own HTTPS connection, so the console can show the connector as operational, degraded or down;
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 3. A request to a private service
 
-VerifyX can reach only the routes a tenant admin has declared for the connector: one host and port each. A request for a declared route travels through the tunnel to the transport on your host, which connects to that host and port inside your network. Nothing connects inward from the internet; the tunnel was opened from your side.
+Sigilen can reach only the routes a tenant admin has declared for the connector: one host and port each. A request for a declared route travels through the tunnel to the transport on your host, which connects to that host and port inside your network. Nothing connects inward from the internet; the tunnel was opened from your side.
 
 The agent does not yet inspect these requests itself: the transport connects to the declared address directly. Checking every request against the route list inside the agent is planned.
 
@@ -108,7 +108,7 @@ When someone signs in to an application of your tenant with their directory user
 ```mermaid
 sequenceDiagram
   participant U as Person
-  participant T as Tenant authorization server (VerifyX)
+  participant T as Tenant authorization server (Sigilen)
   participant X as Connector network + transport
   participant B as Directory bridge (your host)
   participant D as Your directory
@@ -137,7 +137,7 @@ What that design gives you:
 | Health report: state, reason codes, counts, versions, clock skew | Control plane | The agent's HTTPS connection |
 | The bridge's public encryption key | Control plane | With the heartbeat |
 | Sign-in results: a result code, the allowed attributes, group names and identifiers | Your tenant's authorization server | Through the tunnel, in answer to a signed request |
-| Answers from your private services | The VerifyX service that asked | Through the tunnel |
+| Answers from your private services | The Sigilen service that asked | Through the tunnel |
 
 Never sent: directory passwords in readable form, the directory service account's password, the agent's credentials, file paths, host names or error text from your network.
 
@@ -151,12 +151,12 @@ Release artifacts (from the first tagged release):
 
 | Artifact | Where |
 | --- | --- |
-| Container image (linux/amd64, linux/arm64) | `ghcr.io/tanver-hasan/verifyx-agentd:<version>` |
-| Archives for Linux (amd64, arm64; `.tar.gz`) and Windows (amd64; `.zip`), with `SHA256SUMS` and its signature bundle `SHA256SUMS.sigstore.json` | the [Releases](https://github.com/Tanver-Hasan/verifyx-agentd/releases) page |
+| Container image (linux/amd64, linux/arm64) | `ghcr.io/tanver-hasan/sigilen-agentd:<version>` |
+| Archives for Linux (amd64, arm64; `.tar.gz`) and Windows (amd64; `.zip`), with `SHA256SUMS` and its signature bundle `SHA256SUMS.sigstore.json` | the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page |
 
-Each archive holds one folder, `verifyx-agentd_<version>_<os>_<arch>/`, with everything the agent needs: `verifyx-agentd`, the connector transport `verifyx-transport` (`.exe` on Windows), `LICENSE`, `THIRD_PARTY_NOTICES` and the licences of the bundled components under `licenses/`. Keep `verifyx-transport` in the same folder as `verifyx-agentd`; the agent finds it there. There is nothing else to install.
+Each archive holds one folder, `sigilen-agentd_<version>_<os>_<arch>/`, with everything the agent needs: `sigilen-agentd`, the connector transport `sigilen-transport` (`.exe` on Windows), `LICENSE`, `THIRD_PARTY_NOTICES` and the licences of the bundled components under `licenses/`. Keep `sigilen-transport` in the same folder as `sigilen-agentd`; the agent finds it there. There is nothing else to install.
 
-In the container image the agent is `/usr/local/bin/verifyx-agentd` (the entry point), the transport is `/usr/local/libexec/verifyx-transport` (found through `VERIFYX_TRANSPORT`), the state file is `/state/state.json` on the `/state` volume, and the image runs as the distroless `nonroot` user.
+In the container image the agent is `/usr/local/bin/sigilen-agentd` (the entry point), the transport is `/usr/local/libexec/sigilen-transport` (found through `SIGILEN_TRANSPORT`), the state file is `/state/state.json` on the `/state` volume, and the image runs as the distroless `nonroot` user.
 
 Every release is signed. See [Verify a release](#verify-a-release).
 
@@ -164,48 +164,48 @@ Every release is signed. See [Verify a release](#verify-a-release).
 
 1. **A host inside your network** that can reach the service you want to expose (for a directory: a domain controller or LDAP server on its LDAPS port). Windows Server or Linux, x64; Linux arm64 is also supported. It needs no inbound port.
 2. **Outbound access** from that host to the destinations under [Network requirements](#network-requirements).
-3. **A connector and its enrollment code.** In the VerifyX console, an owner of the tenant opens Connectors, creates a connector and presses Reveal. The code starts with `vxe_`, works once, and expires with the connector's enrollment window.
+3. **A connector and its enrollment code.** In the Sigilen console, an owner of the tenant opens Connectors, creates a connector and presses Reveal. The code starts with `vxe_`, works once, and expires with the connector's enrollment window.
 4. **For a directory only:** a dedicated, read-only directory account for the bridge, its password in a file, and the certificate (or issuing CA) of your directory server in PEM form if it is not publicly trusted.
 
 ### Install on Windows
 
 Run these in an elevated PowerShell window. `<version>` is a release version such as `0.1.0`.
 
-1. **Download and check the archive.** Get `verifyx-agentd_<version>_windows_amd64.zip` and `SHA256SUMS` from the [Releases](https://github.com/Tanver-Hasan/verifyx-agentd/releases) page, then compare the two hashes (see [Verify a release](#verify-a-release) to also check the signature):
+1. **Download and check the archive.** Get `sigilen-agentd_<version>_windows_amd64.zip` and `SHA256SUMS` from the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page, then compare the two hashes (see [Verify a release](#verify-a-release) to also check the signature):
 
    ```powershell
-   (Get-FileHash .\verifyx-agentd_<version>_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\sigilen-agentd_<version>_windows_amd64.zip -Algorithm SHA256).Hash.ToLower()
    Select-String -Path .\SHA256SUMS -Pattern "windows_amd64.zip"
    ```
 
-2. **Unpack it into a folder of its own.** The archive holds one folder; copy its contents so that `verifyx-transport.exe` sits beside `verifyx-agentd.exe` in the install folder.
+2. **Unpack it into a folder of its own.** The archive holds one folder; copy its contents so that `sigilen-transport.exe` sits beside `sigilen-agentd.exe` in the install folder.
 
    ```powershell
-   New-Item -ItemType Directory -Force "C:\Program Files\verifyx-agentd", "C:\ProgramData\verifyx-agentd" | Out-Null
-   Expand-Archive .\verifyx-agentd_<version>_windows_amd64.zip -DestinationPath "$env:TEMP\verifyx-agentd" -Force
-   Copy-Item "$env:TEMP\verifyx-agentd\verifyx-agentd_<version>_windows_amd64\*" "C:\Program Files\verifyx-agentd" -Recurse -Force
-   [Environment]::SetEnvironmentVariable("VERIFYX_AGENTD_STATE", "C:\ProgramData\verifyx-agentd\state.json", "Machine")
-   $env:VERIFYX_AGENTD_STATE = "C:\ProgramData\verifyx-agentd\state.json"
-   Set-Location "C:\Program Files\verifyx-agentd"
+   New-Item -ItemType Directory -Force "C:\Program Files\sigilen-agentd", "C:\ProgramData\sigilen-agentd" | Out-Null
+   Expand-Archive .\sigilen-agentd_<version>_windows_amd64.zip -DestinationPath "$env:TEMP\sigilen-agentd" -Force
+   Copy-Item "$env:TEMP\sigilen-agentd\sigilen-agentd_<version>_windows_amd64\*" "C:\Program Files\sigilen-agentd" -Recurse -Force
+   [Environment]::SetEnvironmentVariable("SIGILEN_AGENTD_STATE", "C:\ProgramData\sigilen-agentd\state.json", "Machine")
+   $env:SIGILEN_AGENTD_STATE = "C:\ProgramData\sigilen-agentd\state.json"
+   Set-Location "C:\Program Files\sigilen-agentd"
    ```
 
 3. **Check the network before enrolling.** Every line should say `ok`.
 
    ```powershell
-   .\verifyx-agentd.exe doctor --control-plane https://api.verify.tanver.xyz
+   .\sigilen-agentd.exe doctor --control-plane https://api.sigilen.com
    ```
 
 4. **Enroll.** Paste the enrollment code when prompted; it is read from standard input, so it never appears on a command line or in history.
 
    ```powershell
-   Read-Host "Enrollment code" | .\verifyx-agentd.exe enroll --code-file - --control-plane https://api.verify.tanver.xyz
+   Read-Host "Enrollment code" | .\sigilen-agentd.exe enroll --code-file - --control-plane https://api.sigilen.com
    ```
 
-5. **For a directory, add the bridge config.** Save a config like the example under [Bridge configuration reference](#bridge-configuration-reference) as `C:\ProgramData\verifyx-agentd\bridge.json`, with `connector_id` set to the id the enroll step printed and `issuer` set to your tenant's issuer URL. Put the service account's password in `C:\ProgramData\verifyx-agentd\bind.pw` and restrict it:
+5. **For a directory, add the bridge config.** Save a config like the example under [Bridge configuration reference](#bridge-configuration-reference) as `C:\ProgramData\sigilen-agentd\bridge.json`, with `connector_id` set to the id the enroll step printed and `issuer` set to your tenant's issuer URL. Put the service account's password in `C:\ProgramData\sigilen-agentd\bind.pw` and restrict it:
 
    ```powershell
-   icacls "C:\ProgramData\verifyx-agentd\bind.pw" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F
-   .\verifyx-agentd.exe doctor --bridge-config C:\ProgramData\verifyx-agentd\bridge.json
+   icacls "C:\ProgramData\sigilen-agentd\bind.pw" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F
+   .\sigilen-agentd.exe doctor --bridge-config C:\ProgramData\sigilen-agentd\bridge.json
    ```
 
    The second command also tests the connection, the certificate, the service account and the lockout policy of your directory.
@@ -213,17 +213,17 @@ Run these in an elevated PowerShell window. `<version>` is a release version suc
 6. **Run it at startup.** There is no Windows service yet, so register a Scheduled Task that runs as `SYSTEM`. Leave out `--bridge-config` and its path if you have no directory.
 
    ```powershell
-   $action  = New-ScheduledTaskAction -Execute "C:\Program Files\verifyx-agentd\verifyx-agentd.exe" -Argument 'run --state "C:\ProgramData\verifyx-agentd\state.json" --bridge-config "C:\ProgramData\verifyx-agentd\bridge.json"' -WorkingDirectory "C:\Program Files\verifyx-agentd"
+   $action  = New-ScheduledTaskAction -Execute "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" -Argument 'run --state "C:\ProgramData\sigilen-agentd\state.json" --bridge-config "C:\ProgramData\sigilen-agentd\bridge.json"' -WorkingDirectory "C:\Program Files\sigilen-agentd"
    $trigger = New-ScheduledTaskTrigger -AtStartup
    $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-   Register-ScheduledTask -TaskName "verifyx-agentd" -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest
-   Start-ScheduledTask -TaskName "verifyx-agentd"
+   Register-ScheduledTask -TaskName "sigilen-agentd" -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest
+   Start-ScheduledTask -TaskName "sigilen-agentd"
    ```
 
-7. **Check it.** The overall line should read `ok`, and the connector should show as Operational in the VerifyX console within a minute.
+7. **Check it.** The overall line should read `ok`, and the connector should show as Operational in the Sigilen console within a minute.
 
    ```powershell
-   .\verifyx-agentd.exe status
+   .\sigilen-agentd.exe status
    ```
 
 More on file permissions and probes is under [Windows notes](#windows-notes).
@@ -232,64 +232,64 @@ More on file permissions and probes is under [Windows notes](#windows-notes).
 
 `<arch>` is `amd64` or `arm64`.
 
-1. **Download and check the archive.** Get `verifyx-agentd_<version>_linux_<arch>.tar.gz` and `SHA256SUMS` from the [Releases](https://github.com/Tanver-Hasan/verifyx-agentd/releases) page (see [Verify a release](#verify-a-release) to also check the signature):
+1. **Download and check the archive.** Get `sigilen-agentd_<version>_linux_<arch>.tar.gz` and `SHA256SUMS` from the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page (see [Verify a release](#verify-a-release) to also check the signature):
 
    ```sh
    sha256sum --ignore-missing -c SHA256SUMS
    ```
 
-2. **Unpack it and create an account for it.** `--strip-components=1` drops the archive's top folder, so `verifyx-transport` lands beside `verifyx-agentd` in `/opt/verifyx-agentd`.
+2. **Unpack it and create an account for it.** `--strip-components=1` drops the archive's top folder, so `sigilen-transport` lands beside `sigilen-agentd` in `/opt/sigilen-agentd`.
 
    ```sh
-   sudo useradd --system --home-dir /var/lib/verifyx-agentd --create-home --shell /usr/sbin/nologin verifyx-agentd
-   sudo mkdir -p /opt/verifyx-agentd
-   sudo tar -xzf verifyx-agentd_<version>_linux_<arch>.tar.gz -C /opt/verifyx-agentd --strip-components=1
-   sudo chmod 700 /var/lib/verifyx-agentd
+   sudo useradd --system --home-dir /var/lib/sigilen-agentd --create-home --shell /usr/sbin/nologin sigilen-agentd
+   sudo mkdir -p /opt/sigilen-agentd
+   sudo tar -xzf sigilen-agentd_<version>_linux_<arch>.tar.gz -C /opt/sigilen-agentd --strip-components=1
+   sudo chmod 700 /var/lib/sigilen-agentd
    ```
 
 3. **Check the network before enrolling.** Every line should say `ok`.
 
    ```sh
-   /opt/verifyx-agentd/verifyx-agentd doctor --control-plane https://api.verify.tanver.xyz
+   /opt/sigilen-agentd/sigilen-agentd doctor --control-plane https://api.sigilen.com
    ```
 
 4. **Enroll as that account.** Paste the enrollment code and press Enter, then Ctrl-D.
 
    ```sh
-   sudo -u verifyx-agentd /opt/verifyx-agentd/verifyx-agentd enroll --code-file - \
-     --control-plane https://api.verify.tanver.xyz --state /var/lib/verifyx-agentd/state.json
+   sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd enroll --code-file - \
+     --control-plane https://api.sigilen.com --state /var/lib/sigilen-agentd/state.json
    ```
 
-5. **For a directory, add the bridge config.** Save a config like the example under [Bridge configuration reference](#bridge-configuration-reference) as `/etc/verifyx-agentd/bridge.json`, and the service account's password as `/etc/verifyx-agentd/bind.pw`, both owned by `verifyx-agentd` with mode `0600`. Then test it:
+5. **For a directory, add the bridge config.** Save a config like the example under [Bridge configuration reference](#bridge-configuration-reference) as `/etc/sigilen-agentd/bridge.json`, and the service account's password as `/etc/sigilen-agentd/bind.pw`, both owned by `sigilen-agentd` with mode `0600`. Then test it:
 
    ```sh
-   sudo install -d -o verifyx-agentd -g verifyx-agentd -m 0700 /etc/verifyx-agentd
+   sudo install -d -o sigilen-agentd -g sigilen-agentd -m 0700 /etc/sigilen-agentd
    # create bridge.json and bind.pw there, then:
-   sudo chown verifyx-agentd:verifyx-agentd /etc/verifyx-agentd/bridge.json /etc/verifyx-agentd/bind.pw
-   sudo chmod 0600 /etc/verifyx-agentd/bridge.json /etc/verifyx-agentd/bind.pw
-   sudo -u verifyx-agentd /opt/verifyx-agentd/verifyx-agentd doctor \
-     --state /var/lib/verifyx-agentd/state.json --bridge-config /etc/verifyx-agentd/bridge.json
+   sudo chown sigilen-agentd:sigilen-agentd /etc/sigilen-agentd/bridge.json /etc/sigilen-agentd/bind.pw
+   sudo chmod 0600 /etc/sigilen-agentd/bridge.json /etc/sigilen-agentd/bind.pw
+   sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd doctor \
+     --state /var/lib/sigilen-agentd/state.json --bridge-config /etc/sigilen-agentd/bridge.json
    ```
 
-6. **Run it as a service.** Save this as `/etc/systemd/system/verifyx-agentd.service`. Leave out `--bridge-config` and its path if you have no directory.
+6. **Run it as a service.** Save this as `/etc/systemd/system/sigilen-agentd.service`. Leave out `--bridge-config` and its path if you have no directory.
 
    ```ini
    [Unit]
-   Description=VerifyX connector agent
+   Description=Sigilen connector agent
    After=network-online.target
    Wants=network-online.target
 
    [Service]
-   User=verifyx-agentd
-   Group=verifyx-agentd
-   ExecStart=/opt/verifyx-agentd/verifyx-agentd run --state /var/lib/verifyx-agentd/state.json --bridge-config /etc/verifyx-agentd/bridge.json
+   User=sigilen-agentd
+   Group=sigilen-agentd
+   ExecStart=/opt/sigilen-agentd/sigilen-agentd run --state /var/lib/sigilen-agentd/state.json --bridge-config /etc/sigilen-agentd/bridge.json
    Restart=always
    RestartSec=5
    NoNewPrivileges=true
    ProtectSystem=strict
    ProtectHome=true
    PrivateTmp=true
-   ReadWritePaths=/var/lib/verifyx-agentd
+   ReadWritePaths=/var/lib/sigilen-agentd
 
    [Install]
    WantedBy=multi-user.target
@@ -297,62 +297,62 @@ More on file permissions and probes is under [Windows notes](#windows-notes).
 
    ```sh
    sudo systemctl daemon-reload
-   sudo systemctl enable --now verifyx-agentd
+   sudo systemctl enable --now sigilen-agentd
    ```
 
 7. **Check it.**
 
    ```sh
-   sudo -u verifyx-agentd /opt/verifyx-agentd/verifyx-agentd status --state /var/lib/verifyx-agentd/state.json
+   sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd status --state /var/lib/sigilen-agentd/state.json
    ```
 
 ### After installing
 
-- **Connect a directory in the console.** In the VerifyX console open Directories, choose Connect a directory, pick this connector, and say which sign-in names belong to it. The console sets up the connection, lets you run a test, and then you turn sign-in on.
+- **Connect a directory in the console.** In the Sigilen console open Directories, choose Connect a directory, pick this connector, and say which sign-in names belong to it. The console sets up the connection, lets you run a test, and then you turn sign-in on.
 - **Look at the agent.** `status` and `doctor` show its health at any time. For a read-only web view of the same information on the host, see [Local admin console](#local-admin-console).
 - **Upgrade, move, rotate keys or uninstall:** see [Operations](#operations).
 
 ### Quick start (Docker)
 
-Create a connector in the VerifyX console and copy its enrollment code. Then pin the image by digest after checking its signature (see [Verify a release](#verify-a-release)):
+Create a connector in the Sigilen console and copy its enrollment code. Then pin the image by digest after checking its signature (see [Verify a release](#verify-a-release)):
 
 ```sh
 # 0) Verify the release and note the digest it prints (sha256:...).
-cosign verify ghcr.io/tanver-hasan/verifyx-agentd:<version> \
-  --certificate-identity https://github.com/Tanver-Hasan/verifyx-agentd/.github/workflows/release.yml@refs/tags/v<version> \
+cosign verify ghcr.io/tanver-hasan/sigilen-agentd:<version> \
+  --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-IMAGE=ghcr.io/tanver-hasan/verifyx-agentd@sha256:<digest>
+IMAGE=ghcr.io/tanver-hasan/sigilen-agentd@sha256:<digest>
 
 # 1) Enroll once. Paste the enrollment code on standard input (it never appears on a
 #    command line, in shell history or in the process list). State is kept
 #    in a named volume at the image's default path, /state/state.json.
-docker run --rm -i -v verifyx-agentd-state:/state "$IMAGE" \
-  enroll --code-file - --control-plane https://api.verify.tanver.xyz
+docker run --rm -i -v sigilen-agentd-state:/state "$IMAGE" \
+  enroll --code-file - --control-plane https://api.sigilen.com
 
 # 2) Run.
-docker run -d --name verifyx-agentd --restart unless-stopped \
-  -v verifyx-agentd-state:/state "$IMAGE" run
+docker run -d --name sigilen-agentd --restart unless-stopped \
+  -v sigilen-agentd-state:/state "$IMAGE" run
 
 # 3) Check it.
-docker exec verifyx-agentd verifyx-agentd status
+docker exec sigilen-agentd sigilen-agentd status
 ```
 
-For a directory, mount the bridge config, the bind password file and the CA file read-only, and pass `--bridge-config` with the path inside the container (or set `VERIFYX_BRIDGE_CONFIG`). The bridge listens on the container's own loopback address, which is where the transport in the same container delivers requests.
+For a directory, mount the bridge config, the bind password file and the CA file read-only, and pass `--bridge-config` with the path inside the container (or set `SIGILEN_BRIDGE_CONFIG`). The bridge listens on the container's own loopback address, which is where the transport in the same container delivers requests.
 
-`<version>` is a release version such as `0.1.0`. The enrollment code is shown once in the console. Enrollment codes start with `vxe_`; the agent sends one only to an `https://` control plane URL (plain `http://` is accepted only for a loopback address), stores the transport credential the control plane returns for it (never the code itself), and prints neither. Any other value is refused before anything is sent: a raw transport token copied from an older VerifyX console is no longer accepted, and the old `--token` and `--token-file` flags are gone. Agents already enrolled that way keep running; only a new enrollment needs a `vxe_` code.
+`<version>` is a release version such as `0.1.0`. The enrollment code is shown once in the console. Enrollment codes start with `vxe_`; the agent sends one only to an `https://` control plane URL (plain `http://` is accepted only for a loopback address), stores the transport credential the control plane returns for it (never the code itself), and prints neither. Any other value is refused before anything is sent: a raw transport token copied from an older Sigilen console is no longer accepted, and the old `--token` and `--token-file` flags are gone. Agents already enrolled that way keep running; only a new enrollment needs a `vxe_` code.
 
-**Enrollment is one-time.** The VerifyX control plane accepts a connector's enrollment code once. To enroll again (a new host, or a lost state volume), the tenant owner opens a re-enrollment window for the connector in the VerifyX console first. This is how the VerifyX service behaves; the agent does not enforce it.
+**Enrollment is one-time.** The Sigilen control plane accepts a connector's enrollment code once. To enroll again (a new host, or a lost state volume), the tenant owner opens a re-enrollment window for the connector in the Sigilen console first. This is how the Sigilen service behaves; the agent does not enforce it.
 
 ### Windows notes
 
-There is no Windows service yet; run the agent from a Scheduled Task (for example as `SYSTEM`, at startup). Keep its files in a folder of their own, such as `C:\ProgramData\verifyx-agentd`, and pass `--state C:\ProgramData\verifyx-agentd\state.json` (or set `VERIFYX_AGENTD_STATE`) to every command.
+There is no Windows service yet; run the agent from a Scheduled Task (for example as `SYSTEM`, at startup). Keep its files in a folder of their own, such as `C:\ProgramData\sigilen-agentd`, and pass `--state C:\ProgramData\sigilen-agentd\state.json` (or set `SIGILEN_AGENTD_STATE`) to every command.
 
 - Enroll from an elevated prompt or as the task's account. The agent writes the state file, `bridge-hpke.key`, `bridge-response.key`, `status.token` and `console.token` with an access list for SYSTEM, Administrators and the account that wrote them only, whatever the folder allows, so an administrator can enroll and a `SYSTEM` task can run it.
-- Restrict the bind password file yourself, for example `icacls C:\ProgramData\verifyx-agentd\bind.pw /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F`.
-- Run `verifyx-agentd doctor --state ... --bridge-config ...`: the `file_access:*` lines show who else can read each secret file and the `icacls` command that fixes it, and `ldap_lockout_policy` shows the domain's lockout threshold and the failure budget the bridge will use.
+- Restrict the bind password file yourself, for example `icacls C:\ProgramData\sigilen-agentd\bind.pw /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F`.
+- Run `sigilen-agentd doctor --state ... --bridge-config ...`: the `file_access:*` lines show who else can read each secret file and the `icacls` command that fixes it, and `ldap_lockout_policy` shows the domain's lockout threshold and the failure budget the bridge will use.
 - A Scheduled Task does not keep the agent's log output. See [Logs](#logs) for a way to keep it in a file.
 
-For a liveness probe, use `verifyx-agentd status --live` (exit 0 alive, 1 a loop is stuck, 2 not running) or `GET /healthz`. Use `GET /readyz` or `verifyx-agentd status` for readiness: they also fail on a control-plane, tunnel or directory problem, which a restart does not fix.
+For a liveness probe, use `sigilen-agentd status --live` (exit 0 alive, 1 a loop is stuck, 2 not running) or `GET /healthz`. Use `GET /readyz` or `sigilen-agentd status` for readiness: they also fail on a control-plane, tunnel or directory problem, which a restart does not fix.
 
 ## Network requirements
 
@@ -361,7 +361,7 @@ Outbound only:
 | Destination | Port | Used by |
 | --- | --- | --- |
 | Connector network endpoints `region1.v2.argotunnel.com` and `region2.v2.argotunnel.com` (and the addresses they resolve to) | UDP 7844 (QUIC, required) and TCP 7844 | the connector transport |
-| The VerifyX control plane (for example `api.verify.tanver.xyz`) | TCP 443 (HTTPS) | enrollment, heartbeat, route sync |
+| The Sigilen control plane (for example `api.sigilen.com`) | TCP 443 (HTTPS) | enrollment, heartbeat, route sync |
 | Your tenant's issuer (bridge only) | TCP 443 (HTTPS) | the directory bridge's key fetch |
 | Your directory servers (bridge only) | TCP 636 for `ldaps://`, TCP 389 for `ldap://` with StartTLS (or the port in `ldap.url`) | the directory bridge |
 
@@ -374,10 +374,10 @@ A proxy that inspects TLS on these connections will break the agent.
 ## Command reference
 
 ```
-verifyx-agentd <command> [flags]
+sigilen-agentd <command> [flags]
 ```
 
-Run any command with `--help` for its flags. Flags take one or two dashes (`-state` and `--state` are the same). Every command that takes `--state` uses, when it is not given, `VERIFYX_AGENTD_STATE`, else `~/.verifyx-agentd/state.json` in the home folder of the account that runs it. The files the agent keeps beside the state file (`routes.json`, `bridge-hpke.key`, `bridge-response.key`, `status.token`, `console.token`) are found from that path, so pass the same `--state` to every command.
+Run any command with `--help` for its flags. Flags take one or two dashes (`-state` and `--state` are the same). Every command that takes `--state` uses, when it is not given, `SIGILEN_AGENTD_STATE`, else `~/.sigilen-agentd/state.json` in the home folder of the account that runs it. The files the agent keeps beside the state file (`routes.json`, `bridge-hpke.key`, `bridge-response.key`, `status.token`, `console.token`) are found from that path, so pass the same `--state` to every command.
 
 Exit codes:
 
@@ -401,7 +401,7 @@ Exit codes:
 | [`directory test`, `lookup`, `verify`](#directory-test-lookup-verify) | Tries the directory the way the bridge would. |
 | [`bridge key show`, `rotate`](#bridge-key-show-rotate) | Shows or rotates the password-encryption key. |
 | [`config show`](#config-show) | Prints the bridge configuration in force. |
-| `version` | Prints `verifyx-agentd <version>`. `--version` and `-v` do the same. |
+| `version` | Prints `sigilen-agentd <version>`. `--version` and `-v` do the same. |
 
 ### enroll
 
@@ -411,7 +411,7 @@ Sends the enrollment code to the control plane (`POST <control plane>/connectors
 | --- | --- | --- |
 | `--code-file <path\|->` | none | Reads the enrollment code from a file, or from standard input with `-`. Trailing spaces and line breaks are removed; at most 64 KiB is read. |
 | `--code <code>` | none | The enrollment code on the command line. It is visible in the process list; prefer `--code-file`. Give exactly one of `--code` and `--code-file`. |
-| `--control-plane <url>` | `VERIFYX_CONTROL_PLANE` | The control plane's base URL. Required. Must be `https://` (`http://` only for a loopback address). |
+| `--control-plane <url>` | `SIGILEN_CONTROL_PLANE` | The control plane's base URL. Required. Must be `https://` (`http://` only for a loopback address). |
 | `--state <path>` | see above | Where to write the state file. An existing file is replaced. |
 
 The code must start with `vxe_`: anything else, such as a raw transport token from an older console, is refused before any request with "Enrollment needs the one-time code from the console (vxe_…). Raw transport tokens are no longer accepted." and nothing is written.
@@ -426,15 +426,15 @@ Starts the connector transport, the heartbeat (every 30 s), route sync (at start
 | --- | --- | --- |
 | `--state <path>` | see above | The state file written by `enroll`. |
 | `--transport <path>` | see below | The connector transport binary. |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG`, else off | The directory bridge config. Empty leaves the bridge off. |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG`, else off | The directory bridge config. Empty leaves the bridge off. |
 | `--status-listen <addr>` | `127.0.0.1:7393` | Loopback address of the status listener. `""` turns it off (then `status`, `events`, `doctor`'s running-agent skew and the bundle's live sections cannot reach the agent). |
 | `--tunnel-metrics <addr\|auto>` | `auto` | Loopback address the transport's metrics listener uses. `auto` picks a free `127.0.0.1` port at every start. |
-| `--console-listen <addr>` | `VERIFYX_CONSOLE_LISTEN`, else off | Loopback address of the [local admin console](#local-admin-console), for example `127.0.0.1:7394`. |
-| `--route-proxy-listen <addr>` | `VERIFYX_ROUTE_PROXY_LISTEN`, else off | Loopback address of the [route proxy](#route-proxy), for example `127.0.0.1:7395`, which checks every forwarded request against the route allow-list. |
-| `--route-proxy-max-age <duration>` | `VERIFYX_ROUTE_PROXY_MAX_AGE`, else `10m` | How long the route proxy keeps forwarding on a route list that VerifyX has not confirmed (`1m` to `24h`). |
-| `--log-level <level>` | `VERIFYX_LOG_LEVEL`, else `info` | `debug`, `info`, `warn` (or `warning`) or `error`. `debug` also logs the transport's raw output and keeps the last 300 lines for the support bundle's `debug/` section. |
+| `--console-listen <addr>` | `SIGILEN_CONSOLE_LISTEN`, else off | Loopback address of the [local admin console](#local-admin-console), for example `127.0.0.1:7394`. |
+| `--route-proxy-listen <addr>` | `SIGILEN_ROUTE_PROXY_LISTEN`, else off | Loopback address of the [route proxy](#route-proxy), for example `127.0.0.1:7395`, which checks every forwarded request against the route allow-list. |
+| `--route-proxy-max-age <duration>` | `SIGILEN_ROUTE_PROXY_MAX_AGE`, else `10m` | How long the route proxy keeps forwarding on a route list that Sigilen has not confirmed (`1m` to `24h`). |
+| `--log-level <level>` | `SIGILEN_LOG_LEVEL`, else `info` | `debug`, `info`, `warn` (or `warning`) or `error`. `debug` also logs the transport's raw output and keeps the last 300 lines for the support bundle's `debug/` section. |
 
-The transport binary is looked for in this order: `--transport`; `VERIFYX_TRANSPORT`; `verifyx-transport` (`verifyx-transport.exe` on Windows) in the same folder as `verifyx-agentd`; `verifyx-transport` on `PATH`. `doctor` shows which one was used. The transport is started with its credential in its environment only (never on its command line), receives only an allow-listed set of environment variables, and is restarted when it exits, waiting 1 second after the first exit and doubling up to 5 minutes. On Linux and Windows the operating system stops the transport if the agent dies.
+The transport binary is looked for in this order: `--transport`; `SIGILEN_TRANSPORT`; `sigilen-transport` (`sigilen-transport.exe` on Windows) in the same folder as `sigilen-agentd`; `sigilen-transport` on `PATH`. `doctor` shows which one was used. The transport is started with its credential in its environment only (never on its command line), receives only an allow-listed set of environment variables, and is restarted when it exits, waiting 1 second after the first exit and doubling up to 5 minutes. On Linux and Windows the operating system stops the transport if the agent dies.
 
 Listeners that would bind to a non-loopback address are refused at start. If another agent already answers on the same state folder's status listener, `run` logs `agentd_previous_agent_running`; if the previous agent was killed without a clean stop, it logs `agentd_previous_agent_unclean`.
 
@@ -465,8 +465,8 @@ Runs the [preflight checks](#doctor-checks) and prints one line per check: name,
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--state <path>` | see above | Only the connector id and control plane URL are read from it, never a credential. Also locates the files whose permissions are checked. |
-| `--control-plane <url>` | the enrolled one, else `VERIFYX_CONTROL_PLANE` | Control plane to check. Without one, its checks are skipped. |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG` | Adds the bridge checks. It reads the bind password and binds as the service account. |
+| `--control-plane <url>` | the enrolled one, else `SIGILEN_CONTROL_PLANE` | Control plane to check. Without one, its checks are skipped. |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Adds the bridge checks. It reads the bind password and binds as the service account. |
 | `--transport <path>` | as `run` finds it | Transport binary to check. |
 | `--json` | off | Prints `{"checks": [...], "ok": true\|false}` with full details, including endpoint host names and paths. |
 | `--verbose` | off | Shows endpoint host names and paths in the text output. |
@@ -479,10 +479,10 @@ Writes a support bundle zip (mode 0600) and prints its path. See [Support bundle
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--output <file.zip>` | `verifyx-agentd-support-<UTC time>.zip` in the current folder | Where to write it. |
+| `--output <file.zip>` | `sigilen-agentd-support-<UTC time>.zip` in the current folder | Where to write it. |
 | `--force` | off | Overwrite an existing file. Without it an existing file is an error. |
 | `--state <path>` | see above | Only the connector id and control plane URL are read. |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG` | Includes the redacted bridge config and the bridge checks that need no password. |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Includes the redacted bridge config and the bridge checks that need no password. |
 | `--transport <path>` | as `run` finds it | Transport whose version is recorded. |
 
 ### diag
@@ -491,10 +491,10 @@ Tests every hop the agent depends on, prints a checklist as each step finishes, 
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--output <file.zip>` | `verifyx-agentd-diag-<UTC time>.zip` in the current folder | Where to write the archive (owner-only). |
+| `--output <file.zip>` | `sigilen-agentd-diag-<UTC time>.zip` in the current folder | Where to write the archive (owner-only). |
 | `--force` | off | Overwrite an existing file. Without it an existing file is an error (exit 2). |
 | `--state <path>` | see above | Only the connector id and control plane URL are read. Without a state file, diag reports "not enrolled" and still runs. |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG` | Adds the issuer and directory tests, including a bind as the service account (as `doctor` does), and the redacted config. |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Adds the issuer and directory tests, including a bind as the service account (as `doctor` does), and the redacted config. |
 | `--transport <path>` | as `run` finds it | Transport to check and fingerprint. |
 | `--json` | off | Prints a machine-readable summary (with the archive's path, size and file list) instead of the checklist. |
 | `--quick` | off | Skips the path test (repeated connections to each destination). |
@@ -531,13 +531,13 @@ Events keep only an allow-listed set of fields (codes, counts, durations, states
 
 ### directory test, lookup, verify
 
-These run in their own process from the bridge config, with the same rules and the same service account as the bridge, and print to your terminal only. They read the bind password. `--bridge-config` (or `VERIFYX_BRIDGE_CONFIG`) is required. Each has a 60-second limit.
+These run in their own process from the bridge config, with the same rules and the same service account as the bridge, and print to your terminal only. They read the bind password. `--bridge-config` (or `SIGILEN_BRIDGE_CONFIG`) is required. Each has a 60-second limit.
 
 | Command | Flags | What it does |
 | --- | --- | --- |
 | `directory test` | `--filter <filter>` (default `(objectClass=*)`), `--scope base\|one\|sub` (default `sub`) | Runs one search at the base DN (one page of at most 100 entries, or `max_page_size` if smaller) and prints the count and the first 5 entries with their allow-listed attributes. |
 | `directory lookup` | `--attribute <name>`, `--value <login>` | Looks up one user by a sign-in attribute (`sAMAccountName`, `userPrincipalName`, `mail`, `uid` or `cn`, if on `ldap.allowed_attributes`; value at most 256 bytes) and prints the attributes the bridge would return. Says so when more than one entry matches. |
-| `directory verify` | `--login <value>` (required), `--password-file <path\|->`, `--groups none\|direct\|nested` (default `direct`), `--attributes a,b` (default `default_attributes`), `--json` | Checks a password the way a VerifyX sign-in would: finds the user, binds as them, and prints the [result code](#sign-in-result-codes), whether the password was verified, the directory kind, and for `ok` the user's DN, GUID, attributes and groups. `--json` prints the bridge's wire format. |
+| `directory verify` | `--login <value>` (required), `--password-file <path\|->`, `--groups none\|direct\|nested` (default `direct`), `--attributes a,b` (default `default_attributes`), `--json` | Checks a password the way a Sigilen sign-in would: finds the user, binds as them, and prints the [result code](#sign-in-result-codes), whether the password was verified, the directory kind, and for `ok` the user's DN, GUID, attributes and groups. `--json` prints the bridge's wire format. |
 
 **`directory verify` performs a real bind, so a wrong password counts toward the account's lockout policy** (a smart-card-only Active Directory account is the exception: it is never bound). It runs outside the running agent, so the agent's failure throttle does not see it. Without `--password-file` it prompts for the password without echo; when standard input is not a terminal, pass `--password-file -`. A password file is read up to its first line break.
 
@@ -550,12 +550,12 @@ Shows or replaces the bridge's password-encryption key (`bridge-hpke.key`) and i
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--state <path>` | see above | Locates `bridge-hpke.key` and `bridge-response.key`. |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG` | Read for `hpke.previous_key_grace` only, which applies to both keys (no password is read). |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Read for `hpke.previous_key_grace` only, which applies to both keys (no password is read). |
 | `--json` | off | `show` only: prints `{"bridge_keys": [...], "bridge_response_keys": [...]}` as the heartbeat sends them (`bridge_response_keys` is left out while there is no response key). |
 
 `show` prints, for the current key and any previous key in its grace period, the key id (`kid`), the suite (DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305), the public key, the creation time and, for the previous key, when it stops working. It fails when no key exists yet. It then prints the response-signing key the same way (key id, ES256 on P-256, the public coordinates `x` and `y`, the creation time and, for the previous key, until when it stays published), or `none yet` when the agent has not started with the bridge since response signing was added.
 
-`rotate` creates a new current key; the old current key becomes the previous key until `hpke.previous_key_grace` (24 h by default) has passed, replacing any older previous key. The response-signing key rotates with it: the old key stays published for the same grace period and keeps signing until VerifyX confirms the new key in a heartbeat answer (normally within 30 s); from then on only the new key signs. A running agent picks the new key up and publishes it with its next heartbeat (within 30 s). Pass the same `--bridge-config` the agent uses: these commands remove a previous key whose grace period has passed, measured with the grace they are given (24 h without a config).
+`rotate` creates a new current key; the old current key becomes the previous key until `hpke.previous_key_grace` (24 h by default) has passed, replacing any older previous key. The response-signing key rotates with it: the old key stays published for the same grace period and keeps signing until Sigilen confirms the new key in a heartbeat answer (normally within 30 s); from then on only the new key signs. A running agent picks the new key up and publishes it with its next heartbeat (within 30 s). Pass the same `--bridge-config` the agent uses: these commands remove a previous key whose grace period has passed, measured with the grace they are given (24 h without a config).
 
 `rotate` reads and checks both key files (owner-only, valid) before it writes either, so a key file it refuses leaves both keys unchanged (`nothing was rotated: ...`). Both new keys get the same creation time. If the response-signing key cannot be written after the password-encryption key was, the command says so and exits non-zero; fix the cause and run `rotate` again: a run that finds the password-encryption key rotated within its grace period and the response-signing key older than it (or missing) rotates only the response-signing key, so the previous password-encryption key is kept for its grace period.
 
@@ -565,7 +565,7 @@ Prints the state file's path and the bridge configuration in force, with default
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--bridge-config <path>` | `VERIFYX_BRIDGE_CONFIG` | Without one, prints `none (bridge off)`. |
+| `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Without one, prints `none (bridge off)`. |
 | `--state <path>` | see above | Shown, and used to locate the key file. |
 
 ### Health endpoints
@@ -576,7 +576,7 @@ Prints the state file's path and the bridge configuration in force, with default
 | --- | --- | --- |
 | `GET /healthz` | none | Liveness: 200 `ok` while the process is up and its loops tick, 503 `unavailable` when one is stuck. No detail in the body. |
 | `GET /readyz` | none | Readiness: 200 when the overall state is `ok`, otherwise 503. The body holds only `{"state": ..., "reasons": [...]}`. |
-| `GET /status`, `GET /events` | token | The full snapshot and recent events. `verifyx-agentd status` reads the token from `status.token` beside the state file, so only an account that can read the state directory can query it. |
+| `GET /status`, `GET /events` | token | The full snapshot and recent events. `sigilen-agentd status` reads the token from `status.token` beside the state file, so only an account that can read the state directory can query it. |
 | `GET /debug/transport` | token | The transport's raw output lines, kept only at `--log-level debug`. |
 
 The token is 256 random bits, new at every start. A loop counts as stuck when it has not ticked for 4 of its intervals: 60 s for the transport supervisor, 120 s for the heartbeat and for route sync.
@@ -585,18 +585,18 @@ The agent also gives the connector transport a loopback metrics address (a free 
 
 ### Local admin console
 
-`run --console-listen 127.0.0.1:7394` (or `VERIFYX_CONSOLE_LISTEN`) starts a small web console on that loopback address. It is off by default. Its screens, in the order of its sidebar:
+`run --console-listen 127.0.0.1:7394` (or `SIGILEN_CONSOLE_LISTEN`) starts a small web console on that loopback address. It is off by default. Its screens, in the order of its sidebar:
 
 | Screen | What it shows | Command-line equivalent |
 | --- | --- | --- |
-| Overview | One verdict that names the failing hop (VerifyX control plane, connector network, signing keys, directory server, service account, this host's clock) with the next step; uptime, connections, sign-ins since start, last successful sign-in; version, OS, host name, process id | `status` |
+| Overview | One verdict that names the failing hop (Sigilen control plane, connector network, signing keys, directory server, service account, this host's clock) with the next step; uptime, connections, sign-ins since start, last successful sign-in; version, OS, host name, process id | `status` |
 | Connection | Transport state, connections, restarts, last exit, current backoff; heartbeat times, round-trip time and its recent history, failures, last HTTP status, clock skew, health report answer; which proxy each destination uses; connect and disconnect history | `status`, `status --json`, `events --event transport` |
 | Directory (bridge on) | Server, TLS, directory type, naming contexts, reachability, certificate expiry, service account bind result, the lockout policy in force, the test query and the user lookup with its steps | `status`, `directory test`, `directory lookup`, `doctor` |
 | Sign-in activity (bridge on) | Results by cause, median, 95th percentile and longest check time, checks in progress, users paused by the failure limit (a count, never who), request authorisation by reason | `status`, `status --json` |
-| Synced from VerifyX | The routes as received (with grant scopes and VPC type), sync state and Sync now, the last health report sent and VerifyX's answer, and which settings live on this host and which in VerifyX | `routes`, `status` |
-| Keys (bridge on) | The password-encryption key (kid, age, previous key and its grace), how to rotate it, and the request-signing key ids fetched from VerifyX | `bridge key show`, `status --json` |
+| Synced from Sigilen | The routes as received (with grant scopes and VPC type), sync state and Sync now, the last health report sent and Sigilen's answer, and which settings live on this host and which in Sigilen | `routes`, `status` |
+| Keys (bridge on) | The password-encryption key (kid, age, previous key and its grace), how to rotate it, and the request-signing key ids fetched from Sigilen | `bridge key show`, `status --json` |
 | Diagnostics | The `doctor` checks with status, time, summary and what to do | `doctor` |
-| Events | Recent events by level and name, with request ids to match VerifyX's logs | `events` |
+| Events | Recent events by level and name, with request ids to match Sigilen's logs | `events` |
 | Support | What each file of the support bundle holds, and the download; this agent's exact `console url` command, with its program and state file | `bundle`, `console url` |
 | Configuration | The configuration in force, grouped (agent, bridge, directory, sign-in limits, key settings) | `config show` |
 
@@ -604,42 +604,42 @@ To sign in, run the `console url` command in a terminal on the agent host, as an
 
 Give the program's full path and the state file, because the agent's folder is not on `PATH` unless you add it. With the install folders from [Install](#install):
 
-- **Windows PowerShell**, elevated (Run as administrator) if the agent runs as `SYSTEM` or another account. PowerShell needs the call operator `&` before a quoted path, and it does not run programs from the current folder by name: inside the agent's folder, type `.\verifyx-agentd.exe`, not `verifyx-agentd`.
+- **Windows PowerShell**, elevated (Run as administrator) if the agent runs as `SYSTEM` or another account. PowerShell needs the call operator `&` before a quoted path, and it does not run programs from the current folder by name: inside the agent's folder, type `.\sigilen-agentd.exe`, not `sigilen-agentd`.
 
   ```powershell
-  & "C:\Program Files\verifyx-agentd\verifyx-agentd.exe" console url --state "C:\ProgramData\verifyx-agentd\state.json"
+  & "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" console url --state "C:\ProgramData\sigilen-agentd\state.json"
   ```
 
 - **Command Prompt**, elevated in the same case:
 
   ```bat
-  "C:\Program Files\verifyx-agentd\verifyx-agentd.exe" console url --state "C:\ProgramData\verifyx-agentd\state.json"
+  "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" console url --state "C:\ProgramData\sigilen-agentd\state.json"
   ```
 
 - **Linux**, as the account that owns the state directory:
 
   ```sh
-  sudo -u verifyx-agentd /opt/verifyx-agentd/verifyx-agentd console url --state /var/lib/verifyx-agentd/state.json
+  sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd console url --state /var/lib/sigilen-agentd/state.json
   ```
 
-Instead of `--state` you can set `VERIFYX_AGENTD_STATE` to the state file (`$env:VERIFYX_AGENTD_STATE = "C:\ProgramData\verifyx-agentd\state.json"` in PowerShell, `export VERIFYX_AGENTD_STATE=/var/lib/verifyx-agentd/state.json` in a shell). Without either, the command looks for `state.json` in `.verifyx-agentd` in the home folder of the account that runs it, which is usually not where the agent keeps it. The sign-in page shows the command with this agent's own program path, and the Support screen, once you are signed in, shows it with the state file too.
+Instead of `--state` you can set `SIGILEN_AGENTD_STATE` to the state file (`$env:SIGILEN_AGENTD_STATE = "C:\ProgramData\sigilen-agentd\state.json"` in PowerShell, `export SIGILEN_AGENTD_STATE=/var/lib/sigilen-agentd/state.json` in a shell). Without either, the command looks for `state.json` in `.sigilen-agentd` in the home folder of the account that runs it, which is usually not where the agent keeps it. The sign-in page shows the command with this agent's own program path, and the Support screen, once you are signed in, shows it with the state file too.
 
 To reach the console from another machine, forward the port over SSH (`ssh -L 7394:127.0.0.1:7394 <host>`) and open `http://127.0.0.1:7394/`.
 
-The console needs no JavaScript and loads nothing from the network: its pages, charts and two stylesheets (the VerifyX design system's, and its own) are built into the agent. It follows the browser's light or dark setting and needs a current browser (Edge, Chrome, Firefox or Safari). It is read-only: it cannot change the configuration, never asks for a user's password, and never shows a token, a password or the bind DN.
+The console needs no JavaScript and loads nothing from the network: its pages, charts and two stylesheets (the Sigilen design system's, and its own) are built into the agent. It follows the browser's light or dark setting and needs a current browser (Edge, Chrome, Firefox or Safari). It is read-only: it cannot change the configuration, never asks for a user's password, and never shows a token, a password or the bind DN.
 
 ## Environment variables
 
 | Variable | Meaning | Default | Read by |
 | --- | --- | --- | --- |
-| `VERIFYX_AGENTD_STATE` | Path of the state file; the agent's other files live beside it. | `~/.verifyx-agentd/state.json`; `/state/state.json` in the container image | every command with `--state` |
-| `VERIFYX_CONTROL_PLANE` | Control plane base URL. | none | `enroll` (default of `--control-plane`); `doctor` (when neither the flag nor a state file gives one) |
-| `VERIFYX_TRANSPORT` | Path of the connector transport binary (same as `--transport`). | `verifyx-transport` beside the agent; `/usr/local/libexec/verifyx-transport` in the image | `run`, `doctor`, `bundle` |
-| `VERIFYX_BRIDGE_CONFIG` | Path of the directory bridge config (same as `--bridge-config`). | none (bridge off) | `run`, `doctor`, `bundle`, `directory`, `bridge key`, `config show` |
-| `VERIFYX_CONSOLE_LISTEN` | Loopback address of the local admin console (same as `--console-listen`). | none (console off) | `run` |
-| `VERIFYX_ROUTE_PROXY_LISTEN` | Loopback address of the route proxy (same as `--route-proxy-listen`). | none (proxy off) | `run` |
-| `VERIFYX_ROUTE_PROXY_MAX_AGE` | Maximum age of an unconfirmed route list (same as `--route-proxy-max-age`). | `10m` | `run` |
-| `VERIFYX_LOG_LEVEL` | `debug`, `info`, `warn` or `error` (same as `--log-level`). | `info` | `run` |
+| `SIGILEN_AGENTD_STATE` | Path of the state file; the agent's other files live beside it. | `~/.sigilen-agentd/state.json`; `/state/state.json` in the container image | every command with `--state` |
+| `SIGILEN_CONTROL_PLANE` | Control plane base URL. | none | `enroll` (default of `--control-plane`); `doctor` (when neither the flag nor a state file gives one) |
+| `SIGILEN_TRANSPORT` | Path of the connector transport binary (same as `--transport`). | `sigilen-transport` beside the agent; `/usr/local/libexec/sigilen-transport` in the image | `run`, `doctor`, `bundle` |
+| `SIGILEN_BRIDGE_CONFIG` | Path of the directory bridge config (same as `--bridge-config`). | none (bridge off) | `run`, `doctor`, `bundle`, `directory`, `bridge key`, `config show` |
+| `SIGILEN_CONSOLE_LISTEN` | Loopback address of the local admin console (same as `--console-listen`). | none (console off) | `run` |
+| `SIGILEN_ROUTE_PROXY_LISTEN` | Loopback address of the route proxy (same as `--route-proxy-listen`). | none (proxy off) | `run` |
+| `SIGILEN_ROUTE_PROXY_MAX_AGE` | Maximum age of an unconfirmed route list (same as `--route-proxy-max-age`). | `10m` | `run` |
+| `SIGILEN_LOG_LEVEL` | `debug`, `info`, `warn` or `error` (same as `--log-level`). | `info` | `run` |
 | The name in `ldap.bind_password_env` | The service account's password, when the bridge config names a variable instead of a file. The agent removes it from its own environment as soon as it is read, and it never reaches the transport. | none | `run`, `doctor --bridge-config`, `directory` (not `bundle`, `config show` or `bridge key`, which never read the password) |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (and lower case) | Proxy for the agent's HTTPS clients: enrollment, heartbeat, route sync, the bridge's key fetch and `doctor`'s HTTPS checks. Never used for LDAP. Also passed to the transport. | direct | `enroll`, `run`, `doctor` |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR` | Standard locations of trusted CA certificates on Linux, for the HTTPS clients and for LDAP when `ldap.ca_file` is not set. Also passed to the transport. | system default | all HTTPS and LDAP clients |
@@ -647,7 +647,7 @@ The console needs no JavaScript and loads nothing from the network: its pages, c
 
 The transport receives only an allow-list of the agent's environment: the variables above that are marked as passed to it, plus `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TZ`, `LANG`, `LC_ALL` and `NO_AUTOUPDATE`, and on Windows the usual system variables (`SystemRoot`, `TEMP`, `ProgramData`, `USERPROFILE` and similar). Nothing else, such as a bind password variable or cloud credentials, reaches it.
 
-`bundle` records whether each of `VERIFYX_AGENTD_STATE`, `VERIFYX_TRANSPORT`, `VERIFYX_BRIDGE_CONFIG`, `VERIFYX_CONTROL_PLANE`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TUNNEL_METRICS`, `TUNNEL_LOGLEVEL` and `TUNNEL_TRANSPORT_PROTOCOL` is set, never their values.
+`bundle` records whether each of `SIGILEN_AGENTD_STATE`, `SIGILEN_TRANSPORT`, `SIGILEN_BRIDGE_CONFIG`, `SIGILEN_CONTROL_PLANE`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TUNNEL_METRICS`, `TUNNEL_LOGLEVEL` and `TUNNEL_TRANSPORT_PROTOCOL` is set, never their values.
 
 ## Files and ports
 
@@ -657,15 +657,15 @@ The transport receives only an allow-list of the agent's environment: the variab
 
 | File | Location | Created by | Holds | Permissions | When they are wrong |
 | --- | --- | --- | --- | --- | --- |
-| State file (`state.json`) | `--state`, `VERIFYX_AGENTD_STATE`, or `~/.verifyx-agentd/state.json` | `enroll` | Connector id, control plane URL, the transport credential and the agent credential | Owner-only, written atomically; the folder is created with mode 0700 | `run` refuses to start and names the command that fixes it. Restrict the file, and re-enroll if someone may have read it. |
+| State file (`state.json`) | `--state`, `SIGILEN_AGENTD_STATE`, or `~/.sigilen-agentd/state.json` | `enroll` | Connector id, control plane URL, the transport credential and the agent credential | Owner-only, written atomically; the folder is created with mode 0700 | `run` refuses to start and names the command that fixes it. Restrict the file, and re-enroll if someone may have read it. |
 | `routes.json` | Beside the state file | `run`, at every successful route sync | The route allow-list (no secrets) | Mode 0600 on Linux | Unreadable or invalid: the agent denies all routes until the next sync; `routes` exits 1. |
 | `routes.json.fail-closed` | Beside the state file | `run`, when the control plane revokes the connector (401, 403, 404) or sends an invalid route list; removed at the next successful sync | The fail-closed reason (no secrets) | Mode 0600 on Linux | Present: the agent keeps denying all routes after a restart until the next successful sync. |
 | `bridge-hpke.key` | Beside the state file | `run` with a bridge config (first start), or `bridge key rotate` | The bridge's password-encryption private keys (current and previous) | Owner-only | `run` and `bridge key` refuse it. Restrict it, then run `bridge key rotate`. |
-| `bridge-account-ref.key` | Beside the state file | `run` with a bridge config (first start) | A random key that turns an account's immutable id into the opaque `account_ref` VerifyX uses to count failed sign-ins per account | Owner-only | `run` refuses it. Restrict it; if others may have read it, delete it (a new key is made at the next start, and failure counts start over). |
-| `bridge-response.key` | Beside the state file | `run` with a bridge config (first start), or `bridge key rotate` | The bridge's response-signing private keys (current and, during its grace period, the previous one, which signs only until VerifyX confirms the new key) | Owner-only | `run` and `bridge key` refuse it. Restrict it, then run `bridge key rotate`. |
+| `bridge-account-ref.key` | Beside the state file | `run` with a bridge config (first start) | A random key that turns an account's immutable id into the opaque `account_ref` Sigilen uses to count failed sign-ins per account | Owner-only | `run` refuses it. Restrict it; if others may have read it, delete it (a new key is made at the next start, and failure counts start over). |
+| `bridge-response.key` | Beside the state file | `run` with a bridge config (first start), or `bridge key rotate` | The bridge's response-signing private keys (current and, during its grace period, the previous one, which signs only until Sigilen confirms the new key) | Owner-only | `run` and `bridge key` refuse it. Restrict it, then run `bridge key rotate`. |
 | `status.token` | Beside the state file | `run`, at every start, while the status listener is on; removed on a clean stop | The status listener's address and a random token | Owner-only | Only accounts that can read it can use `status`, `events`, `doctor`'s skew reading and `bundle`'s live sections. A file left behind after a crash is reported and replaced at the next start. |
 | `console.token` | Beside the state file | `run` with `--console-listen`; removed on a clean stop | The console's address and its current one-time sign-in code | Owner-only | Only accounts that can read it can sign in to the console. |
-| Bridge config | `--bridge-config` or `VERIFYX_BRIDGE_CONFIG` | You | The [bridge configuration](#bridge-configuration-reference) (JSON, at most 1 MiB) | Not checked by the agent; keep it writable by administrators only | An invalid file stops `run`. |
+| Bridge config | `--bridge-config` or `SIGILEN_BRIDGE_CONFIG` | You | The [bridge configuration](#bridge-configuration-reference) (JSON, at most 1 MiB) | Not checked by the agent; keep it writable by administrators only | An invalid file stops `run`. |
 | Bind password file | `ldap.bind_password_file` | You | The service account's password, at most 4096 bytes; trailing line breaks are removed | Not enforced; `doctor` warns (`file_access:bind_password_file`) and prints the fix. Make it readable by the agent's account only. | A missing, empty or oversized file stops `run`. |
 | Directory CA file | `ldap.ca_file` | You | PEM certificates the directory's certificate must chain to | Not checked | A file with no PEM certificate stops `run`. |
 | Support bundle | `bundle --output`, else the current folder | `bundle` | See [Support bundle](#support-bundle) | Mode 0600 | |
@@ -680,19 +680,19 @@ Every listener is checked at start to be on a loopback address (`127.0.0.0/8`, `
 
 | Listener | Default | On when | Change it with |
 | --- | --- | --- | --- |
-| Directory bridge | `127.0.0.1:7391` | a bridge config is given | `listen` in the bridge config. The route declared for the bridge in VerifyX must point at the same address; `verifyx-agentd routes` shows its upstream. |
+| Directory bridge | `127.0.0.1:7391` | a bridge config is given | `listen` in the bridge config. The route declared for the bridge in Sigilen must point at the same address; `sigilen-agentd routes` shows its upstream. |
 | Status listener | `127.0.0.1:7393` | always (default) | `--status-listen`; `""` turns it off |
-| Local admin console | off; `127.0.0.1:7394` in the examples | `--console-listen` or `VERIFYX_CONSOLE_LISTEN` is set | the same flag or variable |
+| Local admin console | off; `127.0.0.1:7394` in the examples | `--console-listen` or `SIGILEN_CONSOLE_LISTEN` is set | the same flag or variable |
 | Transport metrics | a free `127.0.0.1` port, new at each start | always | `--tunnel-metrics 127.0.0.1:<port>` |
-| Route proxy | off; `127.0.0.1:7395` in the examples | `--route-proxy-listen` or `VERIFYX_ROUTE_PROXY_LISTEN` is set | the same flag or variable |
+| Route proxy | off; `127.0.0.1:7395` in the examples | `--route-proxy-listen` or `SIGILEN_ROUTE_PROXY_LISTEN` is set | the same flag or variable |
 
 ### Route proxy
 
 `run --route-proxy-listen 127.0.0.1:7395` puts the agent in the data path. The connector transport forwards each route to this loopback address, with the Host header set to the route's upstream `host:port`. The proxy forwards a request only when a route in the allow-list has that scheme, host and port, and only to that upstream. Anything else gets `403`. The directory bridge's route is checked like any other.
 
-It refuses every request (`403`) when there is no route list yet, when the list was emptied (revoked, invalid or unreadable), or when VerifyX has not confirmed the list for longer than `--route-proxy-max-age` (10 minutes by default; route syncs run every 30 seconds). Redirects are passed back and never followed. Hop-by-hop and `Proxy-*` headers are removed in both directions. WebSocket and other upgrades are refused. TLS to an `https` upstream is always verified against the system's trusted roots. `status` shows a `route proxy` line, and the overview of the console shows it under *Route enforcement*.
+It refuses every request (`403`) when there is no route list yet, when the list was emptied (revoked, invalid or unreadable), or when Sigilen has not confirmed the list for longer than `--route-proxy-max-age` (10 minutes by default; route syncs run every 30 seconds). Redirects are passed back and never followed. Hop-by-hop and `Proxy-*` headers are removed in both directions. WebSocket and other upgrades are refused. TLS to an `https` upstream is always verified against the system's trusted roots. `status` shows a `route proxy` line, and the overview of the console shows it under *Route enforcement*.
 
-The proxy is off by default, and nothing changes until VerifyX registers the proxy's address as each route's target.
+The proxy is off by default, and nothing changes until Sigilen registers the proxy's address as each route's target.
 
 ### Outbound connections
 
@@ -710,11 +710,11 @@ The proxy is off by default, and nothing changes until VerifyX registers the pro
 The agent's secret files (the state file with the transport credential and agent credential, `bridge-hpke.key`, `bridge-account-ref.key`, `bridge-response.key`, `status.token` and `console.token`) are written owner-only and atomically. On Linux that is mode 0600. On Windows the agent creates each file with a protected access list (nothing inherited from the folder) that gives full control only to SYSTEM, the Administrators group and the account the agent runs as, which also becomes the owner, so the files stay private even in a folder that `Users` can read. The agent refuses to load the state file or the key when anyone else can read or change it; `doctor` reports each file and the bind password file you provide, with the exact command to fix it, for example:
 
 ```powershell
-icacls "C:\ProgramData\verifyx-agentd\state.json" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F *<agent account SID>:F /remove *S-1-5-32-545
+icacls "C:\ProgramData\sigilen-agentd\state.json" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F *<agent account SID>:F /remove *S-1-5-32-545
 ```
 
 ```sh
-chmod 600 /var/lib/verifyx-agentd/state.json
+chmod 600 /var/lib/sigilen-agentd/state.json
 ```
 
 The agent never loosens or repairs a file's permissions itself. If a key or state file was readable by others, restrict it and also rotate the key (`bridge key rotate`) or re-enroll, since it may already have been read.
@@ -731,17 +731,17 @@ What keeps one agent available:
 What takes it down is the host, or the host's path to your directory. Plan for those:
 
 - **Point the bridge at more than one directory server.** Use a name that resolves to several domain controllers or LDAP servers rather than one machine's name, with a certificate that covers the name you use.
-- **Watch it.** Probe `GET /healthz` and `GET /readyz` (see [Health endpoints](#health-endpoints)) from your monitoring, and alert on a connector that is not Operational in the VerifyX console.
+- **Watch it.** Probe `GET /healthz` and `GET /readyz` (see [Health endpoints](#health-endpoints)) from your monitoring, and alert on a connector that is not Operational in the Sigilen console.
 - **Use more than one connector for a directory** (below).
 
 ### Several connectors for one directory
 
-The VerifyX service lets a directory use up to 20 connectors: one primary and up to 19 additional ones.
+The Sigilen service lets a directory use up to 20 connectors: one primary and up to 19 additional ones.
 
 - Each connector is a separately enrolled agent on its own host, with its own credentials and its own password-encryption key.
 - All healthy connectors share the directory's sign-ins. One user's sign-ins stay on one agent while that agent is healthy. If an agent is unreachable, sign-ins move to the next one.
 - Set each agent up with the same directory settings: the same `ldap`, sign-in, `auth` and `hpke` settings in its bridge config, with only `connector_id` different.
-- Add a connector in the VerifyX console under the directory's Connectors, then install and enroll an agent for it as under [Install](#install), and add its bridge config.
+- Add a connector in the Sigilen console under the directory's Connectors, then install and enroll an agent for it as under [Install](#install), and add its bridge config.
 - Put the agents on hosts that fail independently of each other (different hypervisors, sites or network paths to the directory).
 
 Each agent counts failed sign-ins on its own (see [`auth`](#auth-sign-in-limits)). When a user's sign-ins move to another agent, that agent starts its own count.
@@ -752,25 +752,25 @@ Each agent counts failed sign-ins on its own (see [`auth`](#auth-sign-in-limits)
 
 ### Single-connector setup: a standby host
 
-If a directory uses only one connector, you can keep a standby host. Install the agent on a second host and leave it stopped, with the bridge config, the bind password file and your directory's certificate in place. When the first host is lost, an owner opens a re-enrollment window for the connector in the VerifyX console, reveals a new code, and you enroll and start the standby. The old host's credentials stop working when the standby enrolls. A new password-encryption key is created and sent to VerifyX with the first heartbeat; sign-in resumes once it has arrived. Sign-ins fail until then, so several connectors are the better choice when you can run them.
+If a directory uses only one connector, you can keep a standby host. Install the agent on a second host and leave it stopped, with the bridge config, the bind password file and your directory's certificate in place. When the first host is lost, an owner opens a re-enrollment window for the connector in the Sigilen console, reveals a new code, and you enroll and start the standby. The old host's credentials stop working when the standby enrolls. A new password-encryption key is created and sent to Sigilen with the first heartbeat; sign-in resumes once it has arrived. Sign-ins fail until then, so several connectors are the better choice when you can run them.
 
 ## Directory bridge (preview)
 
 Off unless you pass a bridge config. When on, it:
 
 - listens on a loopback address only;
-- accepts only requests carrying a short-lived token signed by your VerifyX tenant, verified against the tenant's published keys, bound to this connector and to the exact request;
+- accepts only requests carrying a short-lived token signed by your Sigilen tenant, verified against the tenant's published keys, bound to this connector and to the exact request;
 - connects to your directory with LDAPS, or with LDAP followed immediately by StartTLS. There is no cleartext mode and no option to skip certificate checks;
 - searches only under the base DN you configure, and only in the naming context that holds it (on Active Directory a base such as `CN=Configuration,<your base>` or `DC=DomainDnsZones,<your base>` is refused even though it is spelled under it), and returns only attributes on your allow-list;
 - never returns, or lets a filter test, a password or other secret-bearing attribute, even one on your allow-list (see [Never returned](#never-returned));
-- checks sign-in passwords (`POST /v1/verify-credentials`): VerifyX encrypts each password to a key that only this agent holds (HPKE, RFC 9180), so the tunnel and the connector transport never see it. The agent finds the user with the service account, binds as that user over TLS, and returns a result code, the user's allowed attributes and groups.
+- checks sign-in passwords (`POST /v1/verify-credentials`): Sigilen encrypts each password to a key that only this agent holds (HPKE, RFC 9180), so the tunnel and the connector transport never see it. The agent finds the user with the service account, binds as that user over TLS, and returns a result code, the user's allowed attributes and groups.
 - stops forwarding wrong passwords before your directory locks the account: after the failure budget is used up within `auth.failure_window` it pauses that user without contacting the directory, and refuses even the right password until the cool-down ends. The budget is `auth.max_failures`; on Active Directory the agent also reads the lockout threshold (the domain policy, or the user's fine-grained password policy when the service account can read it) and caps the budget at the threshold minus 2 (at least 1). When `auth.cooldown` is not set, the cool-down is the directory's lockout duration if that is shorter than 15 minutes (at least 1 minute). `status` and `doctor` show the budget in force and warn when the policy cannot be read; on other directories set `auth.max_failures` below the lockout threshold yourself.
 
 Use a dedicated, read-only directory account that is not an administrator.
 
-The password-encryption key is created on first start as `bridge-hpke.key` beside the state file (owner-only, see [Protecting the agent's files](#protecting-the-agents-files)). Its public half goes to VerifyX with the heartbeat, over the agent's own HTTPS connection, never through the tunnel. Rotate it with `verifyx-agentd bridge key rotate`.
+The password-encryption key is created on first start as `bridge-hpke.key` beside the state file (owner-only, see [Protecting the agent's files](#protecting-the-agents-files)). Its public half goes to Sigilen with the heartbeat, over the agent's own HTTPS connection, never through the tunnel. Rotate it with `sigilen-agentd bridge key rotate`.
 
-The bridge signs every answer to an authenticated request (header `VerifyX-Bridge-Signature`, ES256), so VerifyX can tell this agent's answers from forged or altered ones. The signing key is created on first start as `bridge-response.key` beside the state file (owner-only), its public half goes to VerifyX with the heartbeat in the same way, and `verifyx-agentd bridge key rotate` rotates it together with the password-encryption key.
+The bridge signs every answer to an authenticated request (header `Sigilen-Bridge-Signature`, ES256), so Sigilen can tell this agent's answers from forged or altered ones. The signing key is created on first start as `bridge-response.key` beside the state file (owner-only), its public half goes to Sigilen with the heartbeat in the same way, and `sigilen-agentd bridge key rotate` rotates it together with the password-encryption key.
 
 On Active Directory, a sign-in result that reveals account state (disabled, expired, password expired, must change password, outside logon hours or workstations) is reported with `password_verified: true`, because Active Directory returns those codes only for the right password (measured on Windows Server 2025; a locked account, code 775, is reported whatever the password and stays `false`). Set `ldap.trust_account_state_codes` to `false` to report all of them as not verified.
 
@@ -785,15 +785,15 @@ Example for Active Directory, with every optional field shown at its default (ex
 ```json
 {
   "listen": "127.0.0.1:7391",
-  "issuer": "https://acme.verifyx.example",
+  "issuer": "https://acme.sigilen.example",
   "connector_id": "conn_abc",
   "max_page_size": 500,
   "timeouts": { "dial": "5s", "tls_handshake": "5s", "operation": "15s" },
   "ldap": {
     "url": "ldaps://dc1.corp.example:636",
-    "ca_file": "/etc/verifyx-agentd/ad-ca.pem",
-    "bind_dn": "CN=svc-verifyx,OU=Service,DC=corp,DC=example",
-    "bind_password_file": "/etc/verifyx-agentd/bind.pw",
+    "ca_file": "/etc/sigilen-agentd/ad-ca.pem",
+    "bind_dn": "CN=svc-sigilen,OU=Service,DC=corp,DC=example",
+    "bind_password_file": "/etc/sigilen-agentd/bind.pw",
     "base_dn": "DC=corp,DC=example",
     "trust_account_state_codes": true
   },
@@ -818,14 +818,14 @@ Example for OpenLDAP or another LDAP directory, with StartTLS and the password i
 
 ```json
 {
-  "issuer": "https://acme.verifyx.example",
+  "issuer": "https://acme.sigilen.example",
   "connector_id": "conn_abc",
   "ldap": {
     "url": "ldap://ldap.corp.example:389",
     "start_tls": true,
-    "ca_file": "/etc/verifyx-agentd/ldap-ca.pem",
-    "bind_dn": "cn=verifyx,ou=services,dc=corp,dc=example",
-    "bind_password_env": "VERIFYX_BIND_PASSWORD",
+    "ca_file": "/etc/sigilen-agentd/ldap-ca.pem",
+    "bind_dn": "cn=sigilen,ou=services,dc=corp,dc=example",
+    "bind_password_env": "SIGILEN_BIND_PASSWORD",
     "base_dn": "dc=corp,dc=example",
     "allowed_attributes": ["uid", "mail", "cn", "givenName", "sn", "displayName", "memberOf", "objectClass", "entryUUID"]
   },
@@ -939,7 +939,7 @@ These attributes hold passwords, password hashes or history, or other secrets. T
 | `attributes` or `filter` of `POST /v1/search`, `attributes` or `login_attributes` of `POST /v1/verify-credentials`, `directory test` and `directory lookup` | Refused like any name off the allow-list: `400 invalid_request`. |
 | A directory answer | Removed before the answer leaves the agent, even if the directory sends it unasked. |
 
-This is a list of known secret-bearing names, not a classifier: an attribute not on it is governed only by your allow-list. Keep the allow-list to the attributes VerifyX needs.
+This is a list of known secret-bearing names, not a classifier: an attribute not on it is governed only by your allow-list. Keep the allow-list to the attributes Sigilen needs.
 
 #### Active Directory and other LDAP directories
 
@@ -958,9 +958,9 @@ A group outside the base DN (for example in another domain) is returned with its
 
 ### Bridge endpoints
 
-The bridge is a small HTTP server on the host's loopback address (`listen` in the bridge config, default `127.0.0.1:7391`). Nothing outside the host can open it: the only caller is your VerifyX tenant, whose requests arrive through the connector's outbound connection. The bridge turns each request into LDAP operations against your directory and answers in JSON. It has four routes; anything else is `404 not_found`.
+The bridge is a small HTTP server on the host's loopback address (`listen` in the bridge config, default `127.0.0.1:7391`). Nothing outside the host can open it: the only caller is your Sigilen tenant, whose requests arrive through the connector's outbound connection. The bridge turns each request into LDAP operations against your directory and answers in JSON. It has four routes; anything else is `404 not_found`.
 
-| Method and path | What VerifyX uses it for | LDAP operations it performs |
+| Method and path | What Sigilen uses it for | LDAP operations it performs |
 | --- | --- | --- |
 | `GET /v1/health` | The connection test and the health shown in the console | A bind as the service account |
 | `POST /v1/search` | Looking up people and groups | A paged search as the service account, under your base DN |
@@ -969,9 +969,9 @@ The bridge is a small HTTP server on the host's loopback address (`listen` in th
 
 There is no route that writes to the directory, and none that returns a password or a password hash.
 
-**Every request must carry a request token.** `Authorization: Bearer <token>`, on all four routes including health. The token is a JWT signed with your tenant's token-signing key (ES256, type `verifyx-bridge+jwt`), checked against the keys published at `<issuer>/.well-known/jwks.json`. The bridge accepts it only when:
+**Every request must carry a request token.** `Authorization: Bearer <token>`, on all four routes including health. The token is a JWT signed with your tenant's token-signing key (ES256, type `sigilen-bridge+jwt`), checked against the keys published at `<issuer>/.well-known/jwks.json`. The bridge accepts it only when:
 
-- `iss` equals the `issuer` in the bridge config, and `aud` holds `urn:verifyx:connector:<connector_id>` for this connector;
+- `iss` equals the `issuer` in the bridge config, and `aud` holds `urn:sigilen:connector:<connector_id>` for this connector;
 - it is fresh: a lifetime of at most 120 seconds, with 30 seconds of clock skew allowed;
 - its `jti` has not been used before (a replayed request is refused);
 - `htm` and `htu_path` equal the method and path of this request, and `body_sha256` equals the SHA-256 of the exact body, so a token for one request cannot be moved to another.
@@ -1027,7 +1027,7 @@ A completed check always answers `200`, whatever the outcome:
 
 Errors: `400 invalid_request`, `429 rate_limited` (`auth.rate_per_minute`), `503 busy` (`auth.max_concurrent`), `503 not_configured` (no key or no login attributes).
 
-**`POST /v1/resolve-groups`** returns the groups and account state of a user VerifyX already knows, by the `object_guid` that `verify-credentials` returned, without a password:
+**`POST /v1/resolve-groups`** returns the groups and account state of a user Sigilen already knows, by the `object_guid` that `verify-credentials` returned, without a password:
 
 ```json
 { "object_guid": "0f8fad5b-d9cb-469f-a165-70867728950e", "groups": "direct" }
@@ -1067,7 +1067,7 @@ Every error has the form `{"error": "<code>", "request_id": "..."}`. The reason 
 
 ### Sign-in result codes
 
-The `result` of a completed check, as returned to VerifyX and printed by `directory verify`. VerifyX shows a person a specific account state only when `password_verified` is `true`; otherwise the person sees a general sign-in failure, so the answer does not reveal whether an account exists or what state it is in.
+The `result` of a completed check, as returned to Sigilen and printed by `directory verify`. Sigilen shows a person a specific account state only when `password_verified` is `true`; otherwise the person sees a general sign-in failure, so the answer does not reveal whether an account exists or what state it is in.
 
 | `result` | `password_verified` | Meaning | What the person sees, in general |
 | --- | --- | --- | --- |
@@ -1080,7 +1080,7 @@ The `result` of a completed check, as returned to VerifyX and printed by `direct
 | `password_expired` | AD: `true`*; LDAP: `true` with a password-policy control | The password has expired (AD `532`). | That the password must be changed, when verified. |
 | `must_change_password` | AD: `true`*; LDAP: `true` with a password-policy control | The password must be changed at next sign-in (AD `773`). | That the password must be changed, when verified. |
 | `account_expired` | AD: `true`* | The account has expired (AD `701`). | The account state when verified, else a general failure. |
-| `logon_not_permitted` | AD `530`, `531`: `true`*; otherwise `false` | Outside allowed logon hours or workstations (AD `530`, `531`); on other directories LDAP result 50, 53 or 19. On AD also, with `password_verified: false` and without counting toward the failure budget: a member of Protected Users (AD `52f`), a user in too many groups for a logon token (AD `568`), an account without the network logon right (AD `569`), and a smart-card-only account (`userAccountControl` has "Smart card is required for interactive logon"; the bridge reads it with the service account and does not bind as the user). `directory verify` prints the cause; the answer to VerifyX does not carry it. | The account state when verified, else a general failure. |
+| `logon_not_permitted` | AD `530`, `531`: `true`*; otherwise `false` | Outside allowed logon hours or workstations (AD `530`, `531`); on other directories LDAP result 50, 53 or 19. On AD also, with `password_verified: false` and without counting toward the failure budget: a member of Protected Users (AD `52f`), a user in too many groups for a logon token (AD `568`), an account without the network logon right (AD `569`), and a smart-card-only account (`userAccountControl` has "Smart card is required for interactive logon"; the bridge reads it with the service account and does not bind as the user). `directory verify` prints the cause; the answer to Sigilen does not carry it. | The account state when verified, else a general failure. |
 | `directory_unavailable` | `false` | The directory could not be reached or gave an unexpected answer. | A temporary error. |
 | `throttled` | `false` | The user used up the failure budget within `auth.failure_window`; the bridge did not contact the directory. `retry_after_seconds` says when the pause ends. A right password is refused too until then. | Asked to try again later. |
 
@@ -1100,12 +1100,12 @@ The `result` of a completed check, as returned to VerifyX and printed by `direct
 
 | Code | Makes it | Means | What to do |
 | --- | --- | --- | --- |
-| `tunnel_stopped` | down | The tunnel is stopped, so VerifyX cannot reach anything through this connector. | Restart the agent. If it stops again, read the agent log for `agentd_tunnel_exited` events. |
+| `tunnel_stopped` | down | The tunnel is stopped, so Sigilen cannot reach anything through this connector. | Restart the agent. If it stops again, read the agent log for `agentd_tunnel_exited` events. |
 | `tunnel_not_running` | down | The transport is starting, or restarting after it exited. | Wait a minute. If it keeps restarting, run `doctor` and read the last exit reason on the `tunnel` line. |
 | `tunnel_not_ready` | down | The transport is running but has no connection to the connector network. | Run `doctor` and allow outbound TCP and UDP 7844 to the [connector network endpoints](#network-requirements); QUIC must not be blocked. |
 | `tunnel_readiness_unknown` | degraded | The agent could not read the transport's readiness endpoint. | Run `doctor` to check the transport, and make sure nothing else uses its metrics port. |
 | `heartbeat_failing` | degraded | Two heartbeats in a row failed, or none has succeeded yet and the last one failed. The console may show the connector as offline. | Run `doctor` to check HTTPS to the control plane, the proxy settings and the clock. |
-| `routes_fail_closed` | degraded | The route list was emptied to deny every route: the stored list was unreadable (`load_failed`), or the control plane answered 401, 403 or 404, or sent an invalid list. | Check the connector in the VerifyX console; re-enroll if it was revoked or deleted. |
+| `routes_fail_closed` | degraded | The route list was emptied to deny every route: the stored list was unreadable (`load_failed`), or the control plane answered 401, 403 or 404, or sent an invalid list. | Check the connector in the Sigilen console; re-enroll if it was revoked or deleted. |
 | `ldap_unreachable` | degraded | The bridge could not bind to or read the directory on its last health check. | Run `doctor --bridge-config ...` to check the LDAP connection, certificate and service account. |
 | `jwks_unavailable` | degraded | The bridge could not fetch its issuer's signing keys, so it denies every request. | Allow outbound HTTPS to the tenant issuer and run `doctor --bridge-config ...`. |
 | `clock_skew` | degraded | This host's clock differs from the control plane's by more than 120 seconds, which makes request tokens fail. | Synchronise the clock with NTP (on Windows `w32tm /resync`) and wait for the next heartbeat. |
@@ -1127,9 +1127,9 @@ See [Health endpoints](#health-endpoints). In short: `/healthz` and `status --li
 | `control_plane` | `last_heartbeat_attempt_at`, `last_heartbeat_success_at`, `last_http_status`, `consecutive_failures`, `last_error_kind` (for example `timeout`, `dns`, `tls`, `connect_failed`, `proxy_failed`, `http_status`), `health_report` (`stored`, `rejected`, `absent` or `unknown`), `clock_skew_seconds` |
 | `routes` | `count`, `count_by_kind` (`agent`, `first_party`), `last_sync_attempt_at`, `last_sync_success_at`, `last_sync_error_kind`, `fail_closed`, `fail_closed_reason` |
 | `tunnel` | `state` (`starting`, `running`, `backing_off`, `stopped`), `restart_count`, `last_exit_reason`, `transport_version`, `metrics_address`, `ready`, `connections`, `last_metrics_read_at`, `last_metrics_error_kind` |
-| `bridge` | `enabled`, `listen`, `ldap_tls_mode`, `ldap_server_name`, `ldap_reachable`, `ldap_checked_at`, `open_cursors`, `secret_attributes_dropped` (never-returned names dropped from `ldap.allowed_attributes`; a count), `jwks` (`last_fetch_at`, `last_fetch_ok`, `last_success_at`, `key_count`), `requests` (`authorized`, `denied`, `denied_by_reason`), `authentications` (`total`, `by_result`), `hpke_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`), `response_key` (the response-signing key: `kid`, `created_at`, `previous_kid`, `previous_not_after`, and `signing_kid`, the key that signs now: the newest one VerifyX confirmed, else the current key), `lockout` (`policy`: `domain`, `unreadable`, `not_active_directory` or `unknown`; `directory_threshold`, `directory_lockout_duration_seconds`, `configured_max_failures`, `effective_max_failures`, `effective_cooldown_seconds`, `reduced`, `read_at`) |
+| `bridge` | `enabled`, `listen`, `ldap_tls_mode`, `ldap_server_name`, `ldap_reachable`, `ldap_checked_at`, `open_cursors`, `secret_attributes_dropped` (never-returned names dropped from `ldap.allowed_attributes`; a count), `jwks` (`last_fetch_at`, `last_fetch_ok`, `last_success_at`, `key_count`), `requests` (`authorized`, `denied`, `denied_by_reason`), `authentications` (`total`, `by_result`), `hpke_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`), `response_key` (the response-signing key: `kid`, `created_at`, `previous_kid`, `previous_not_after`, and `signing_kid`, the key that signs now: the newest one Sigilen confirmed, else the current key), `lockout` (`policy`: `domain`, `unreadable`, `not_active_directory` or `unknown`; `directory_threshold`, `directory_lockout_duration_seconds`, `configured_max_failures`, `effective_max_failures`, `effective_cooldown_seconds`, `reduced`, `read_at`) |
 
-### What the heartbeat reports to VerifyX
+### What the heartbeat reports to Sigilen
 
 Every 30 seconds the agent sends the control plane its version and a health report, in full each time. The report is built from named fields only and clamped to fixed limits:
 
@@ -1173,18 +1173,18 @@ The `ldap_*` checks after `ldap_tls`, and `ldap_bind` in particular, need the bi
 
 ## Diagnostics
 
-When something does not work, run `verifyx-agentd diag` on the agent host first. It is one command that tests every hop the agent depends on, explains the most likely cause in plain words, and writes one archive (`verifyx-agentd-diag-<UTC time>.zip`) to attach to a support request.
+When something does not work, run `sigilen-agentd diag` on the agent host first. It is one command that tests every hop the agent depends on, explains the most likely cause in plain words, and writes one archive (`sigilen-agentd-diag-<UTC time>.zip`) to attach to a support request.
 
 ```sh
 # Linux (as the account that runs the agent, so it can read the state folder)
-sudo -u verifyx-agentd /opt/verifyx-agentd/verifyx-agentd diag --state /var/lib/verifyx-agentd/state.json --bridge-config /etc/verifyx-agentd/bridge.json
+sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd diag --state /var/lib/sigilen-agentd/state.json --bridge-config /etc/sigilen-agentd/bridge.json
 
 # Windows (PowerShell as an administrator; the Scheduled Task runs as SYSTEM)
-& "C:\Program Files\verifyx-agentd\verifyx-agentd.exe" diag --state "C:\ProgramData\verifyx-agentd\state.json"
+& "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" diag --state "C:\ProgramData\sigilen-agentd\state.json"
 
 # Container: run it inside the running container, so it sees the same network and state
-docker exec verifyx-agentd /usr/local/bin/verifyx-agentd diag --output /state/diag.zip
-docker cp verifyx-agentd:/state/diag.zip .
+docker exec sigilen-agentd /usr/local/bin/sigilen-agentd diag --output /state/diag.zip
+docker cp sigilen-agentd:/state/diag.zip .
 ```
 
 Use the same `--state` (and `--bridge-config`) as `run`. A run takes about 30 to 60 seconds; `--quick` skips the path test.
@@ -1201,7 +1201,7 @@ Use the same `--state` (and `--bridge-config`) as `run`. A run takes about 30 to
 | `doctor.json` | The `doctor` checks, including the service account bind, base DN read and lockout policy when a bridge config is given. |
 | `agent/` | With a running agent: the route list, the health report as the heartbeat builds it, and a live capture (one snapshot a second for `--duration`) that shows intermittent drops. |
 | `status.json`, `events.jsonl`, `environment.txt`, `bridge-config.redacted.json`, `version.txt`, `debug/` | The [support bundle](#support-bundle)'s files. |
-| `service.json` | On Linux, whether a `verifyx-agentd` systemd unit is installed and its state (from one fixed `systemctl show` call). Not collected on Windows. |
+| `service.json` | On Linux, whether a `sigilen-agentd` systemd unit is installed and its state (from one fixed `systemctl show` call). Not collected on Windows. |
 | `manifest.json` | Every file with its size and SHA-256, the flags used, the start and end time, and what the archive never holds. |
 
 A TLS certificate that this host does not trust, or one whose chain ends at a CA that is not a well-known public CA, is reported as **TLS inspection**: a proxy or firewall replaces the certificate. The agent refuses such connections; exempt the control plane, the issuer and the connector network from inspection.
@@ -1212,7 +1212,7 @@ A TLS certificate that this host does not trust, or one whose chain ends at a CA
 
 The archive never holds the transport or agent credential, the bind password (it is read in memory for the bind test only, as `doctor` does), the bind DN or base DN (shown as set), the bridge's private key, the status or console token or a one-time code, proxy user names or passwords, user passwords, or directory user data (no user DNs, login names or attribute values).
 
-It does hold host names and addresses of this host, the directory server and the network path, because support needs them. The archive is created owner-only. Share it only with VerifyX support.
+It does hold host names and addresses of this host, the directory server and the network path, because support needs them. The archive is created owner-only. Share it only with Sigilen support.
 
 ### Reading the summary
 
@@ -1220,18 +1220,18 @@ Read the `most likely cause` line first: it names the hop (connector network, co
 
 ## Troubleshooting
 
-Start with `verifyx-agentd diag` (see [Diagnostics](#diagnostics)): its `most likely cause` line usually names the row below that applies.
+Start with `sigilen-agentd diag` (see [Diagnostics](#diagnostics)): its `most likely cause` line usually names the row below that applies.
 
 | Symptom | Check | Fix |
 | --- | --- | --- |
-| Anything | `verifyx-agentd diag --state <path> --bridge-config <path>` | Follow the `most likely cause` and `next step` lines; attach the archive to a support request. |
+| Anything | `sigilen-agentd diag --state <path> --bridge-config <path>` | Follow the `most likely cause` and `next step` lines; attach the archive to a support request. |
 | `enroll` says the code was not accepted | The code in the console | Codes work once and expire. Reveal a new code (an owner opens a re-enrollment window for an enrolled connector first). |
 | `enroll` says the control plane URL must use https | `--control-plane` | Use the `https://` URL. |
 | `enroll` or `doctor` cannot reach the control plane | `doctor`: `control_plane_https`, `proxy:control_plane` | Allow outbound HTTPS 443, set `HTTPS_PROXY`/`NO_PROXY` if you need a proxy, and do not let the proxy inspect TLS. |
 | `run` stops with a state file error about permissions | `doctor`: `file_access:<state file>` | Run the command the message prints, then re-enroll if others could read the file. |
 | `run` stops: listener address in use | Another program, or another agent, on port 7393, 7391 or 7394 | Stop the other agent, or move the listener (`--status-listen`, bridge `listen`, `--console-listen`). |
 | `status` exits 2: no running agent found | Is the agent running? Is `--state` the same path `run` uses? Can this account read the state folder? | Start the agent; pass the same `--state`; run `status` as the agent's account or an administrator. |
-| Connector shows Down; `status` says `tunnel_not_ready` or `tunnel_not_running` | `doctor`: `transport`, `tunnel_tcp:*`, `tunnel_udp:*`; `status` `tunnel` line | Allow outbound UDP and TCP 7844 to the connector network endpoints; keep `verifyx-transport` beside the agent. |
+| Connector shows Down; `status` says `tunnel_not_ready` or `tunnel_not_running` | `doctor`: `transport`, `tunnel_tcp:*`, `tunnel_udp:*`; `status` `tunnel` line | Allow outbound UDP and TCP 7844 to the connector network endpoints; keep `sigilen-transport` beside the agent. |
 | `status` says `tunnel_readiness_unknown` | `status` `tunnel` line (`metrics ...`) | Make sure nothing else uses the `--tunnel-metrics` port; leave it at `auto`. |
 | Connector shows offline; `status` says `heartbeat_failing` | `doctor`: `control_plane_https`, `clock_skew`, `proxy:control_plane`; `status` `heartbeat` line (last error, HTTP status) | Fix network, proxy or clock. HTTP 401 or 403 means the agent's credential is no longer accepted (the connector was revoked, deleted or enrolled on another host): re-enroll. |
 | `status` says `routes_fail_closed` | `status` `routes` line (reason) | `unauthorized`, `forbidden`, `not_found`: check the connector in the console and re-enroll if it was revoked or deleted. `load_failed`: `routes.json` is unreadable; it is replaced on the next successful sync. |
@@ -1258,25 +1258,25 @@ Start with `verifyx-agentd diag` (see [Diagnostics](#diagnostics)): its `most li
 ### Upgrade
 
 1. Download and verify the new archive or image ([Verify a release](#verify-a-release)).
-2. Stop the agent (`sudo systemctl stop verifyx-agentd`, `Stop-ScheduledTask -TaskName verifyx-agentd`, or `docker rm -f verifyx-agentd`).
-3. Replace `verifyx-agentd` and `verifyx-transport` in the install folder with the new archive's (on Linux, unpack again with `--strip-components=1`), or start a container from the new image with the same volume and flags.
+2. Stop the agent (`sudo systemctl stop sigilen-agentd`, `Stop-ScheduledTask -TaskName sigilen-agentd`, or `docker rm -f sigilen-agentd`).
+3. Replace `sigilen-agentd` and `sigilen-transport` in the install folder with the new archive's (on Linux, unpack again with `--strip-components=1`), or start a container from the new image with the same volume and flags.
 4. Start it again and run `status`.
 
 The state file, `bridge-hpke.key`, `routes.json` and the bridge config are kept; there is no migration step.
 
 ### Move to another host or re-enroll
 
-Enrollment is one-time. An owner opens a re-enrollment window for the connector in the VerifyX console and reveals a new code. Install the agent on the new host, copy the bridge config, the bind password file and the CA file (not the state file, `bridge-hpke.key` or `bridge-response.key`), then `enroll` and start it. The old host's credentials stop working when the new host enrolls; stop and uninstall the old agent. The new host makes new password-encryption and response-signing keys and sends them with its first heartbeat; sign-ins resume once it has arrived.
+Enrollment is one-time. An owner opens a re-enrollment window for the connector in the Sigilen console and reveals a new code. Install the agent on the new host, copy the bridge config, the bind password file and the CA file (not the state file, `bridge-hpke.key` or `bridge-response.key`), then `enroll` and start it. The old host's credentials stop working when the new host enrolls; stop and uninstall the old agent. The new host makes new password-encryption and response-signing keys and sends them with its first heartbeat; sign-ins resume once it has arrived.
 
 Re-enroll in place the same way when the state file was lost or may have been read by someone else.
 
 ### Rotate the password-encryption and response-signing keys
 
 ```sh
-verifyx-agentd bridge key rotate --state <state file> --bridge-config <bridge config>
+sigilen-agentd bridge key rotate --state <state file> --bridge-config <bridge config>
 ```
 
-The running agent publishes the new keys within 30 seconds. The previous password-encryption key keeps working for `hpke.previous_key_grace` (24 h by default), so sign-ins in flight during the change succeed; the previous response-signing key stays published for the same time and keeps signing until VerifyX confirms the new key in a heartbeat answer (normally the next heartbeat); then only the new key signs. On a first start, before any key was confirmed, the agent signs with its current key. Run it as the agent's account (or an administrator on Windows) so the key file stays owner-only.
+The running agent publishes the new keys within 30 seconds. The previous password-encryption key keeps working for `hpke.previous_key_grace` (24 h by default), so sign-ins in flight during the change succeed; the previous response-signing key stays published for the same time and keeps signing until Sigilen confirms the new key in a heartbeat answer (normally the next heartbeat); then only the new key signs. On a first start, before any key was confirmed, the agent signs with its current key. Run it as the agent's account (or an administrator on Windows) so the key file stays owner-only.
 
 ### Rotate the service account password
 
@@ -1300,19 +1300,19 @@ Until the restart, the bridge binds with the old password and its health checks 
 
 Where to read them:
 
-- systemd: `journalctl -u verifyx-agentd`.
-- Docker: `docker logs verifyx-agentd`.
-- Windows Scheduled Task: the output is not kept. Use `verifyx-agentd events` for the last 500 events, or have the task write to a file through `cmd.exe`:
+- systemd: `journalctl -u sigilen-agentd`.
+- Docker: `docker logs sigilen-agentd`.
+- Windows Scheduled Task: the output is not kept. Use `sigilen-agentd events` for the last 500 events, or have the task write to a file through `cmd.exe`:
 
   ```powershell
-  $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '/c ""C:\Program Files\verifyx-agentd\verifyx-agentd.exe" run --state "C:\ProgramData\verifyx-agentd\state.json" 2>> "C:\ProgramData\verifyx-agentd\agent.log""' -WorkingDirectory "C:\Program Files\verifyx-agentd"
+  $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '/c ""C:\Program Files\sigilen-agentd\sigilen-agentd.exe" run --state "C:\ProgramData\sigilen-agentd\state.json" 2>> "C:\ProgramData\sigilen-agentd\agent.log""' -WorkingDirectory "C:\Program Files\sigilen-agentd"
   ```
 
-On any platform, `verifyx-agentd events` shows recent events from the running agent with an allow-listed set of fields.
+On any platform, `sigilen-agentd events` shows recent events from the running agent with an allow-listed set of fields.
 
 ### Support bundle
 
-`verifyx-agentd bundle` (or the console) writes a zip with:
+`sigilen-agentd bundle` (or the console) writes a zip with:
 
 | File | Contents |
 | --- | --- |
@@ -1328,32 +1328,32 @@ It contains no tokens or passwords, but it names hosts and addresses. Review it 
 
 ### Uninstall
 
-First remove or revoke the connector in the VerifyX console, so its credentials stop working.
+First remove or revoke the connector in the Sigilen console, so its credentials stop working.
 
 Linux:
 
 ```sh
-sudo systemctl disable --now verifyx-agentd
-sudo rm /etc/systemd/system/verifyx-agentd.service
+sudo systemctl disable --now sigilen-agentd
+sudo rm /etc/systemd/system/sigilen-agentd.service
 sudo systemctl daemon-reload
-sudo rm -rf /opt/verifyx-agentd /var/lib/verifyx-agentd /etc/verifyx-agentd
-sudo userdel verifyx-agentd
+sudo rm -rf /opt/sigilen-agentd /var/lib/sigilen-agentd /etc/sigilen-agentd
+sudo userdel sigilen-agentd
 ```
 
 Windows (elevated PowerShell):
 
 ```powershell
-Stop-ScheduledTask -TaskName "verifyx-agentd"
-Unregister-ScheduledTask -TaskName "verifyx-agentd" -Confirm:$false
-Remove-Item -Recurse -Force "C:\Program Files\verifyx-agentd", "C:\ProgramData\verifyx-agentd"
-[Environment]::SetEnvironmentVariable("VERIFYX_AGENTD_STATE", $null, "Machine")
+Stop-ScheduledTask -TaskName "sigilen-agentd"
+Unregister-ScheduledTask -TaskName "sigilen-agentd" -Confirm:$false
+Remove-Item -Recurse -Force "C:\Program Files\sigilen-agentd", "C:\ProgramData\sigilen-agentd"
+[Environment]::SetEnvironmentVariable("SIGILEN_AGENTD_STATE", $null, "Machine")
 ```
 
 Docker:
 
 ```sh
-docker rm -f verifyx-agentd
-docker volume rm verifyx-agentd-state
+docker rm -f sigilen-agentd
+docker volume rm sigilen-agentd-state
 ```
 
 Deleting the state folder removes the credentials and the password-encryption key for good.
@@ -1372,18 +1372,18 @@ Deleting the state folder removes the credentials and the password-encryption ke
 Requires Go 1.26.11 or later.
 
 ```sh
-git clone https://github.com/Tanver-Hasan/verifyx-agentd.git
-cd verifyx-agentd
+git clone https://github.com/Tanver-Hasan/sigilen-agentd.git
+cd sigilen-agentd
 go test ./...
-CGO_ENABLED=0 go build -trimpath -o verifyx-agentd ./cmd/verifyx-agentd
+CGO_ENABLED=0 go build -trimpath -o sigilen-agentd ./cmd/sigilen-agentd
 ```
 
-A source build does not include the connector transport. Put the release's `verifyx-transport` beside the binary you built, or pass its path with `--transport`.
+A source build does not include the connector transport. Put the release's `sigilen-transport` beside the binary you built, or pass its path with `--transport`.
 
 Container image:
 
 ```sh
-docker build -t verifyx-agentd .
+docker build -t sigilen-agentd .
 ```
 
 ## Verify a release
@@ -1392,13 +1392,13 @@ Releases are signed with [cosign](https://docs.sigstore.dev/cosign/system_config
 
 ```sh
 # Image
-cosign verify ghcr.io/tanver-hasan/verifyx-agentd:<version> \
-  --certificate-identity https://github.com/Tanver-Hasan/verifyx-agentd/.github/workflows/release.yml@refs/tags/v<version> \
+cosign verify ghcr.io/tanver-hasan/sigilen-agentd:<version> \
+  --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # Archives: download the archive and SHA256SUMS + SHA256SUMS.sigstore.json from the release
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/Tanver-Hasan/verifyx-agentd/.github/workflows/release.yml@refs/tags/v<version> \
+  --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 sha256sum --check --ignore-missing SHA256SUMS
 ```
@@ -1407,7 +1407,7 @@ On Windows, compare `Get-FileHash <file> -Algorithm SHA256` with the matching li
 
 The Windows executables are not Authenticode-signed yet, so Windows may show a SmartScreen or "unknown publisher" warning. Their integrity rests on the signed `SHA256SUMS` above: check the signature and the hash first, then run `Unblock-File` on the extracted `.exe` files.
 
-The image also carries an SPDX SBOM attestation and a build-provenance attestation, and the archives a build-provenance attestation, which `gh attestation verify <file> --repo Tanver-Hasan/verifyx-agentd` checks.
+The image also carries an SPDX SBOM attestation and a build-provenance attestation, and the archives a build-provenance attestation, which `gh attestation verify <file> --repo Tanver-Hasan/sigilen-agentd` checks.
 
 ## Security
 

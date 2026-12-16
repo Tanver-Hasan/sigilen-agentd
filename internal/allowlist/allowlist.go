@@ -27,7 +27,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 )
 
 // Route is one declared upstream the connector may reach.

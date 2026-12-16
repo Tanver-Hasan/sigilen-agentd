@@ -1,4 +1,4 @@
-// Package credkey protects a user's password on its way from the VerifyX
+// Package credkey protects a user's password on its way from the Sigilen
 // tenant Worker to the directory bridge. The Worker encrypts the password to
 // the bridge's public key with HPKE (RFC 9180, base mode) from Go's standard
 // library crypto/hpke; the bridge opens it with its private key. The tunnel,
@@ -33,8 +33,8 @@
 //	    || len16(jti) || jti
 //	    || len16(login) || login
 //
-//	InfoLabel = "verifyx-bridge-password-v1"
-//	AADLabel  = "verifyx-bridge-password-aad-v1"
+//	InfoLabel = "sigilen-bridge-password-v1"
+//	AADLabel  = "sigilen-bridge-password-aad-v1"
 //
 // connector_id and issuer are the bridge config's values (the issuer is the
 // JWT's iss, byte for byte). jti is the request token's jti; login is the
@@ -52,7 +52,7 @@
 //
 //	2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f80910
 //
-// with connector_id "conn_example", issuer "https://acme.verifyx.example",
+// with connector_id "conn_example", issuer "https://acme.sigilen.example",
 // jti "8f14e45f-ceea-467f-a8a5-5e1d2c3b4a59", login "ada@corp.example" and
 // password "correct horse battery staple". The checked-in enc and ct in
 // that file open to the password with these inputs and with no others.
@@ -76,8 +76,8 @@ const (
 
 // Domain-separation labels.
 const (
-	InfoLabel = "verifyx-bridge-password-v1"
-	AADLabel  = "verifyx-bridge-password-aad-v1"
+	InfoLabel = "sigilen-bridge-password-v1"
+	AADLabel  = "sigilen-bridge-password-aad-v1"
 )
 
 // Size limits.

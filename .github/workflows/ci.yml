@@ -18,7 +18,7 @@ jobs:
   # GitHub refuses hosted runners for a private repository when the account
   # spending limit is reached. This job runs one trivial step on ubuntu-latest:
   # when it is refused, ok stays empty and Go checks use the self-hosted label
-  # in the repository variable VERIFYX_CI_RUNNER. continue-on-error keeps that
+  # in the repository variable SIGILEN_CI_RUNNER. continue-on-error keeps that
   # refusal from failing the workflow.
   probe:
     name: Check free hosted runner
@@ -35,7 +35,7 @@ jobs:
     needs: probe
     # always() so a refused hosted probe still runs the checks on the self-hosted label.
     if: always() && !cancelled()
-    runs-on: ${{ needs.probe.outputs.ok == 'true' && 'ubuntu-latest' || vars.VERIFYX_CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ needs.probe.outputs.ok == 'true' && 'ubuntu-latest' || vars.SIGILEN_CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -89,13 +89,13 @@ jobs:
           persist-credentials: false
 
       - name: Build the image without pushing
-        run: docker build --platform linux/amd64 --build-arg VERSION=0.0.0-ci -t verifyx-agentd:ci .
+        run: docker build --platform linux/amd64 --build-arg VERSION=0.0.0-ci -t sigilen-agentd:ci .
 
       - name: Run the image
         run: |
           set -euo pipefail
-          got="$(docker run --rm verifyx-agentd:ci version)"
-          if [ "${got}" != "verifyx-agentd 0.0.0-ci" ]; then
-            echo "::error::Image reports '${got}', expected 'verifyx-agentd 0.0.0-ci'"
+          got="$(docker run --rm sigilen-agentd:ci version)"
+          if [ "${got}" != "sigilen-agentd 0.0.0-ci" ]; then
+            echo "::error::Image reports '${got}', expected 'sigilen-agentd 0.0.0-ci'"
             exit 1
           fi

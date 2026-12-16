@@ -184,7 +184,7 @@ func TestLineWriterSplitsAndCaps(t *testing.T) {
 
 func TestResolveOrder(t *testing.T) {
 	dir := t.TempDir()
-	agent := filepath.Join(dir, "verifyx-agentd")
+	agent := filepath.Join(dir, "sigilen-agentd")
 	sibling := filepath.Join(dir, bundledFileName(runtime.GOOS))
 	orig := executable
 	t.Cleanup(func() { executable = orig })

@@ -46,9 +46,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // Defaults and paths.

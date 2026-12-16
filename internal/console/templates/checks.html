@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Body}}
 <section class="card" aria-labelledby="run-h">
 <div class="card-head"><h2 id="run-h">Run the checks</h2>{{if .Running}}<span class="badge info">Running</span>{{end}}</div>
-<p>Outbound access to the connector network, the connector transport version, HTTPS to the VerifyX control plane, the clock, proxy use, who can read the secret files{{if .Bridge}}, and the directory bridge (config, signing keys, LDAP TCP, TLS, bind, base DN, lockout policy){{end}}. It takes up to a minute and a half; one run at a time. Results are kept for this session only.</p>
+<p>Outbound access to the connector network, the connector transport version, HTTPS to the Sigilen control plane, the clock, proxy use, who can read the secret files{{if .Bridge}}, and the directory bridge (config, signing keys, LDAP TCP, TLS, bind, base DN, lockout policy){{end}}. It takes up to a minute and a half; one run at a time. Results are kept for this session only.</p>
 {{if .Running}}<p class="notice info" role="status">A check run is in progress.</p>
 {{end}}<form method="post" action="/checks/run">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -26,5 +26,5 @@
 </table></div>
 </section>
 {{else}}<p class="empty">No checks have run in this session yet.</p>
-{{end}}<p class="cli">Command line: <code>verifyx-agentd doctor --bridge-config &lt;file&gt;</code> (add <code>--json</code> for machine-readable output, <code>--verbose</code> for host names).</p>
+{{end}}<p class="cli">Command line: <code>sigilen-agentd doctor --bridge-config &lt;file&gt;</code> (add <code>--json</code> for machine-readable output, <code>--verbose</code> for host names).</p>
 {{end}}{{end}}

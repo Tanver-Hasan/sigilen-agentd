@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile/localfiletest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile/localfiletest"
 )
 
 // In a folder BUILTIN\Users can read, a new key is still owner-only, and a

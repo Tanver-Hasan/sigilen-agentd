@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // populate fills the registry so every page renders its full layout
@@ -223,7 +223,7 @@ func TestVerdictNamesTheServiceAccountWhenTheBindIsRefused(t *testing.T) {
 	}
 }
 
-func TestReportedToVerifyXOmitsTheTransportTag(t *testing.T) {
+func TestReportedToSigilenOmitsTheTransportTag(t *testing.T) {
 	h := newHarness(t)
 	h.login()
 	if body := h.get("/routes").body; !strings.Contains(body, "No heartbeat sent yet") {
@@ -231,7 +231,7 @@ func TestReportedToVerifyXOmitsTheTransportTag(t *testing.T) {
 	}
 	populate(h)
 	body := h.get("/routes").body
-	for _, want := range []string{"<code>tunnel.connections</code></th><td>4</td>", "<code>bridge.tls_mode</code></th><td>ldaps</td>", "VerifyX's answer"} {
+	for _, want := range []string{"<code>tunnel.connections</code></th><td>4</td>", "<code>bridge.tls_mode</code></th><td>ldaps</td>", "Sigilen's answer"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
 )
 
 func lockoutFixture(t *testing.T) (*ldaptest.Server, *bridge.Config) {

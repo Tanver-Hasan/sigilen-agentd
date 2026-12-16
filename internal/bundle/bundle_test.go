@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/accountref"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 // Recognisable fake secrets, one per secret-bearing field.
@@ -91,8 +91,8 @@ func newFixture(t *testing.T, passwordFromEnv bool) fixture {
 		"base_dn": fakeBaseDN,
 	}
 	if passwordFromEnv {
-		t.Setenv("VERIFYX_BUNDLE_TEST_PW", fakeBindPWEnv)
-		ldap["bind_password_env"] = "VERIFYX_BUNDLE_TEST_PW"
+		t.Setenv("SIGILEN_BUNDLE_TEST_PW", fakeBindPWEnv)
+		ldap["bind_password_env"] = "SIGILEN_BUNDLE_TEST_PW"
 	} else {
 		ldap["bind_password_file"] = pwFile
 	}
@@ -255,7 +255,7 @@ func TestBundleWithRunningAgentHasNoSecrets(t *testing.T) {
 			if !strings.Contains(env, "HTTPS_PROXY: set") || !strings.Contains(env, "go: "+runtime.Version()) {
 				t.Fatalf("environment.txt = %s", env)
 			}
-			if fromEnv && os.Getenv("VERIFYX_BUNDLE_TEST_PW") != fakeBindPWEnv {
+			if fromEnv && os.Getenv("SIGILEN_BUNDLE_TEST_PW") != fakeBindPWEnv {
 				t.Fatal("the bundle read and cleared the bind password variable")
 			}
 		})

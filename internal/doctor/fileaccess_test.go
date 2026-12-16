@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // Each secret file in the state directory that exists gets a file_access

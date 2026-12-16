@@ -15,11 +15,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 const suiteName = "DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305 (kem 32, kdf 1, aead 3)"
@@ -115,12 +115,12 @@ func heartbeatResponseKeys(keys []respkey.PublicKey) []heartbeat.BridgeResponseK
 // cmdBridge: "bridge key show" and "bridge key rotate".
 func cmdBridge(args []string, out io.Writer) error {
 	if len(args) < 2 || args[0] != "key" || (args[1] != "show" && args[1] != "rotate") {
-		return &exitError{code: 2, msg: "usage: verifyx-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]"}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]"}
 	}
 	sub := args[1]
 	fs := flag.NewFlagSet("bridge key "+sub, flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path (the keys live beside it)")
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "bridge config (for hpke.previous_key_grace, which applies to both keys; the bind password is not read)")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "bridge config (for hpke.previous_key_grace, which applies to both keys; the bind password is not read)")
 	asJSON := fs.Bool("json", false, "show: emit JSON")
 	if err := fs.Parse(args[2:]); err != nil {
 		return err
@@ -313,7 +313,7 @@ func trimNewline(b []byte) []byte {
 // code path as POST /v1/verify-credentials, without HPKE.
 func cmdDirectoryVerify(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("directory verify", flag.ContinueOnError)
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file")
 	login := fs.String("login", "", "the identifier the user signs in with")
 	passwordFile := fs.String("password-file", "", "read the password from this file; - reads standard input (default: prompt on the terminal)")
 	groups := fs.String("groups", "direct", "none, direct or nested")
@@ -323,7 +323,7 @@ func cmdDirectoryVerify(args []string, out io.Writer) error {
 		return err
 	}
 	if *bridgeConfig == "" || *login == "" {
-		return &exitError{code: 2, msg: "--bridge-config (or VERIFYX_BRIDGE_CONFIG) and --login are required"}
+		return &exitError{code: 2, msg: "--bridge-config (or SIGILEN_BRIDGE_CONFIG) and --login are required"}
 	}
 	cfg, err := bridge.LoadConfig(*bridgeConfig)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
 )
 
 func TestLogRoutePersistFailures(t *testing.T) {

@@ -15,7 +15,7 @@
 </div>
 <button class="btn primary" type="submit">Filter</button>
 </form>
-<p class="muted">Tokens, passwords, filters, DNs and sign-in names never reach this list. A request id matches the same request in VerifyX's logs.</p>
+<p class="muted">Tokens, passwords, filters, DNs and sign-in names never reach this list. A request id matches the same request in Sigilen's logs.</p>
 </section>
 <section class="card" aria-labelledby="events-h">
 <div class="card-head"><h2 id="events-h">{{.Total}} event(s), page {{.Page}} of {{.Pages}}</h2></div>
@@ -29,5 +29,5 @@
 {{else}}<p class="empty">No events match.</p>
 {{end}}<nav aria-label="Pages" class="actions">{{if .PrevURL}}<a class="btn" href="{{.PrevURL}}">Newer</a>{{end}}{{if .NextURL}}<a class="btn" href="{{.NextURL}}">Older</a>{{end}}</nav>
 </section>
-<p class="cli">Command line: <code>verifyx-agentd events --level warn --event heartbeat</code> (add <code>--json</code>).</p>
+<p class="cli">Command line: <code>sigilen-agentd events --level warn --event heartbeat</code> (add <code>--json</code>).</p>
 {{end}}{{end}}

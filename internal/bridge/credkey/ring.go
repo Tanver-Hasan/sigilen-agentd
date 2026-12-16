@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // FileName is the key file's name in the agent's state directory.

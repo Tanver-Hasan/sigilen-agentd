@@ -1,13 +1,13 @@
 // Package accountref derives the opaque account reference ("account_ref")
 // that POST /v1/verify-credentials returns when the bridge found the
-// account but the check did not succeed, so VerifyX can count failures per
+// account but the check did not succeed, so Sigilen can count failures per
 // account rather than per typed spelling (UPN, sAMAccountName, mail) of it.
 //
 // # Derivation (byte-for-byte)
 //
 //	account_ref = base64url_nopad(HMAC-SHA256(key, Label || 0x00 || id))
 //
-//	Label = "verifyx-agentd account_ref v1"
+//	Label = "sigilen-agentd account_ref v1"
 //
 // key is the 32-byte secret in FileName beside the agent's state file. id
 // is the account's immutable identifier in canonical form: on Active
@@ -35,7 +35,7 @@
 // key = the 32 bytes 0x00, 0x01, ..., 0x1f (hex 000102...1e1f) and id =
 // "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1" (objectGUID bytes all 0xa1) give
 //
-//	account_ref = "Ba2bK7s6zE_SmmQTUMlrSLtRZatMscwsmuO8do0VSfY"
+//	account_ref = "wh3nZhM_I1o-pXmcjFoijDgHCbRtaV4_IFAq8g30PTA"
 //
 // (TestWorkedVector; also reproducible with
 // "openssl dgst -sha256 -mac HMAC -macopt hexkey:<key hex> -binary").
@@ -56,14 +56,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // FileName is the key file's name in the agent's state directory.
 const FileName = "bridge-account-ref.key"
 
 // Label is the HMAC input's domain-separation prefix.
-const Label = "verifyx-agentd account_ref v1"
+const Label = "sigilen-agentd account_ref v1"
 
 // KeySize is the key's length in bytes.
 const KeySize = 32

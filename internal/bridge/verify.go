@@ -17,8 +17,8 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/accountref"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
 )
 
 // Verification results (the "result" member of the response).
@@ -61,7 +61,7 @@ const (
 const (
 	maxLoginRunes      = 256
 	ruleInChain        = "1.2.840.113556.1.4.1941"
-	equaliserRDN       = "CN=verifyx-timing-equaliser-7c1e"
+	equaliserRDN       = "CN=sigilen-timing-equaliser-7c1e"
 	adCapabilityOID    = "1.2.840.113556.1.4.800"
 	verifyEntryMaxSize = 1 << 20
 )

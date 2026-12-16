@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/testclient"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/testclient"
 )
 
 // Fixture ids (ldaptest.GUID(n) is 16 bytes of n, so the UUID is n repeated).

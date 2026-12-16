@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // unavailable is the value of a fact this platform or account cannot read.
@@ -81,7 +81,7 @@ func collectSystem(version, transportPath, transportSource, stateDir string, now
 	case transportSource == supervisor.SourceFallback:
 		// The last PATH fallback (source builds) is the upstream binary
 		// name: hash what PATH finds, but do not repeat the name or path.
-		s.Transport = Binary{Note: "PATH fallback for source builds (not the shipped verifyx-transport)"}
+		s.Transport = Binary{Note: "PATH fallback for source builds (not the shipped sigilen-transport)"}
 		if p, err := exec.LookPath(transportPath); err == nil {
 			s.Transport.SHA256 = hashFile(p).SHA256
 		}

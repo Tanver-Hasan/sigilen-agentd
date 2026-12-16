@@ -11,12 +11,12 @@ import (
 const (
 	// BundledName is the transport's file name (".exe" added on Windows)
 	// and its argv[0].
-	BundledName = "verifyx-transport"
+	BundledName = "sigilen-transport"
 	// EnvTransport names the transport binary's path.
-	EnvTransport = "VERIFYX_TRANSPORT"
+	EnvTransport = "SIGILEN_TRANSPORT"
 	// envTransportLegacy is the deprecated, undocumented alias of
 	// EnvTransport.
-	envTransportLegacy = "VERIFYX_CLOUDFLARED"
+	envTransportLegacy = "SIGILEN_CLOUDFLARED"
 	// upstreamName is the upstream project's own binary name: the last,
 	// undocumented PATH fallback, for source builds only.
 	upstreamName = "cloudflared"
@@ -71,13 +71,13 @@ func siblingTransport() (string, bool) {
 // Resolve finds the transport binary, in this order:
 //
 //  1. flagPath (--transport);
-//  2. VERIFYX_TRANSPORT;
-//  3. verifyx-transport (verifyx-transport.exe on Windows) next to the
+//  2. SIGILEN_TRANSPORT;
+//  3. sigilen-transport (sigilen-transport.exe on Windows) next to the
 //     agent's own executable: the copy every release archive ships;
 //  4. the deprecated flag value legacyFlagPath, then the deprecated
 //     variable. They come after the bundled copy so that an upgrade from a
 //     release without one moves to the pinned transport it now ships;
-//  5. verifyx-transport on PATH;
+//  5. sigilen-transport on PATH;
 //  6. the upstream binary name on PATH (source builds; undocumented).
 //
 // Explicit, documented settings win over the bundled copy so that an

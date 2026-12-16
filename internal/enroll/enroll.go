@@ -1,7 +1,7 @@
-// Package enroll registers an agentd install with the VerifyX control plane.
+// Package enroll registers an agentd install with the Sigilen control plane.
 //
 // The administrator enters the connector's enrollment code (shown once in
-// the VerifyX console). Exchange sends it to the control plane, which
+// the Sigilen console). Exchange sends it to the control plane, which
 // answers with the per-connector agent credential used for heartbeat and
 // route sync and the credential the connector transport runs with. Neither
 // the entered value nor any credential is ever echoed, logged or put in an
@@ -54,13 +54,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 )
 
-// CodePrefix starts every VerifyX enrollment code.
+// CodePrefix starts every Sigilen enrollment code.
 const CodePrefix = "vxe_"
 
-// IsEnrollmentCode reports whether v is a VerifyX enrollment code, the only
+// IsEnrollmentCode reports whether v is a Sigilen enrollment code, the only
 // value Exchange accepts.
 func IsEnrollmentCode(v string) bool { return strings.HasPrefix(v, CodePrefix) }
 
@@ -83,7 +83,7 @@ var (
 	ErrHTTPSRequired         = errors.New("the control plane requires https: use an https:// control plane URL")
 	ErrMalformedRequest      = errors.New("the control plane refused the enrollment request as malformed: check that the whole enrollment code was entered, and that this agent version matches the control plane")
 	ErrCodeNotAccepted       = errors.New("the enrollment code was not accepted: it may be wrong, already used, replaced, expired or the connector revoked")
-	ErrConflict              = errors.New("the connector cannot be enrolled now (conflict): open a re-enrollment window for it in the VerifyX console, then enroll with the new enrollment code")
+	ErrConflict              = errors.New("the connector cannot be enrolled now (conflict): open a re-enrollment window for it in the Sigilen console, then enroll with the new enrollment code")
 	ErrRateLimited           = errors.New("too many enrollment attempts: wait and try again")
 	ErrInvalidTransportToken = errors.New("the control plane returned an invalid transport credential; enrollment refused and nothing was written")
 	ErrNoTransportToken      = errors.New("the control plane did not return a transport credential for the enrollment code; it may be too old or misconfigured. Enrollment refused and nothing was written")

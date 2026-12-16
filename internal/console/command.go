@@ -19,7 +19,7 @@ type signInHelp struct {
 }
 
 // bareName is used when the agent's own path is unknown.
-const bareName = "verifyx-agentd"
+const bareName = "sigilen-agentd"
 
 // signInCommands returns the "console url" command for goos (runtime.GOOS
 // in production), built from the agent's executable path and, when

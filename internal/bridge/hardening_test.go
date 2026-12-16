@@ -12,9 +12,9 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/testclient"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/testclient"
 )
 
 // search POSTs a /v1/search body with a valid token and returns the status

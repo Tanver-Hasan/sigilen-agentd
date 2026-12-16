@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 func TestConfigShowMarksDroppedSecretAttributes(t *testing.T) {

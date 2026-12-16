@@ -1,4 +1,4 @@
-// verifyx-agentd is the VerifyX customer-network connector daemon.
+// sigilen-agentd is the Sigilen customer-network connector daemon.
 // It supervises the pinned connector transport, enrolls with the control
 // plane, enforces a
 // local route allow-list, and heartbeats liveness.
@@ -22,30 +22,30 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/console"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/enroll"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/healthreport"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/routeproxy"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/tunnelhealth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/accountref"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/console"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/enroll"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/healthreport"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/routeproxy"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/tunnelhealth"
 )
 
 // version is overridden at release build time with -ldflags "-X main.version=<semver>".
 var version = "0.1.0"
 
 func main() {
-	log.SetPrefix("verifyx-agentd: ")
+	log.SetPrefix("sigilen-agentd: ")
 	log.SetFlags(log.LstdFlags | log.LUTC)
 
 	if len(os.Args) < 2 {
@@ -80,7 +80,7 @@ func main() {
 	case "config":
 		err = cmdConfig(os.Args[2:], os.Stdout)
 	case "version", "--version", "-v":
-		fmt.Println("verifyx-agentd", version)
+		fmt.Println("sigilen-agentd", version)
 	default:
 		usage()
 		os.Exit(2)
@@ -88,7 +88,7 @@ func main() {
 	var exit *exitError
 	if errors.As(err, &exit) {
 		if exit.msg != "" {
-			fmt.Fprintln(os.Stderr, "verifyx-agentd:", exit.msg)
+			fmt.Fprintln(os.Stderr, "sigilen-agentd:", exit.msg)
 		}
 		os.Exit(exit.code)
 	}
@@ -113,42 +113,42 @@ func usage() {
 // usageText is the top-level help. The deprecated aliases (the old transport
 // flag and variable) still work but are not listed here or in any command's
 // -help.
-const usageText = `verifyx-agentd — VerifyX customer-network connector
+const usageText = `sigilen-agentd — Sigilen customer-network connector
 
 Usage:
-  verifyx-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>]
-  verifyx-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
-  verifyx-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
+  sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>]
+  sigilen-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
+  sigilen-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
                         [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
                         [--status-listen <addr>] [--tunnel-metrics <addr|auto>] [--console-listen <addr>]
                         [--log-level debug|info|warn|error]
-  verifyx-agentd status [--state <path>] [--json] [--live]
-  verifyx-agentd doctor [--transport <path>] [--state <path>] [--control-plane <url>]
+  sigilen-agentd status [--state <path>] [--json] [--live]
+  sigilen-agentd doctor [--transport <path>] [--state <path>] [--control-plane <url>]
                         [--bridge-config <path>] [--json] [--verbose]
-  verifyx-agentd bundle [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
-  verifyx-agentd diag   [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
+  sigilen-agentd bundle [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
+  sigilen-agentd diag   [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
                         [--json] [--quick] [--no-directory] [--duration <15s..60s>]
-  verifyx-agentd console url [--state <path>]
-  verifyx-agentd routes [--state <path>] [--json]
-  verifyx-agentd events [--state <path>] [--level <level>] [--event <text>] [--json]
-  verifyx-agentd directory test   --bridge-config <path> [--filter <ldap filter>] [--scope base|one|sub]
-  verifyx-agentd directory lookup --bridge-config <path> --attribute <name> --value <login>
-  verifyx-agentd directory verify --bridge-config <path> --login <value> [--password-file <path|->]
+  sigilen-agentd console url [--state <path>]
+  sigilen-agentd routes [--state <path>] [--json]
+  sigilen-agentd events [--state <path>] [--level <level>] [--event <text>] [--json]
+  sigilen-agentd directory test   --bridge-config <path> [--filter <ldap filter>] [--scope base|one|sub]
+  sigilen-agentd directory lookup --bridge-config <path> --attribute <name> --value <login>
+  sigilen-agentd directory verify --bridge-config <path> --login <value> [--password-file <path|->]
                         [--groups none|direct|nested] [--attributes a,b] [--json]
-  verifyx-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]
-  verifyx-agentd config show [--bridge-config <path>] [--state <path>]
-  verifyx-agentd version
+  sigilen-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]
+  sigilen-agentd config show [--bridge-config <path>] [--state <path>]
+  sigilen-agentd version
 
-The connector transport (verifyx-transport) ships beside verifyx-agentd in
+The connector transport (sigilen-transport) ships beside sigilen-agentd in
 every release archive and in the container image; nothing else needs to be
 installed.`
 
 func cmdEnroll(args []string) error {
 	fs := flag.NewFlagSet("enroll", flag.ContinueOnError)
-	codeFlag := fs.String("code", "", "enrollment code shown in the VerifyX console (prefer --code-file: a flag value is visible in the process list)")
+	codeFlag := fs.String("code", "", "enrollment code shown in the Sigilen console (prefer --code-file: a flag value is visible in the process list)")
 	codeFile := fs.String("code-file", "", "read the enrollment code from this file; - reads standard input")
-	controlPlane := fs.String("control-plane", os.Getenv("VERIFYX_CONTROL_PLANE"), "control plane base URL")
-	statePath := fs.String("state", "", "state file path (default ~/.verifyx-agentd/state.json)")
+	controlPlane := fs.String("control-plane", os.Getenv("SIGILEN_CONTROL_PLANE"), "control plane base URL")
+	statePath := fs.String("state", "", "state file path (default ~/.sigilen-agentd/state.json)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func cmdEnroll(args []string) error {
 		return err
 	}
 	if *controlPlane == "" {
-		return fmt.Errorf("--control-plane is required (or set VERIFYX_CONTROL_PLANE)")
+		return fmt.Errorf("--control-plane is required (or set SIGILEN_CONTROL_PLANE)")
 	}
 	path, err := statePathOrDefault(*statePath)
 	if err != nil {
@@ -196,14 +196,14 @@ func enrollAndSave(ctx context.Context, controlPlane, code, path string, out io.
 func cmdRun(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path")
-	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else verifyx-transport beside verifyx-agentd, else on PATH)")
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file (JSON); empty leaves the bridge off")
+	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else sigilen-transport beside sigilen-agentd, else on PATH)")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file (JSON); empty leaves the bridge off")
 	statusListen := fs.String("status-listen", statusapi.DefaultListen, "loopback address of the local status listener; empty disables it")
 	tunnelMetrics := fs.String("tunnel-metrics", supervisor.MetricsAuto, "loopback address for the connector transport's metrics listener, or auto for a free port")
-	consoleListen := fs.String("console-listen", os.Getenv("VERIFYX_CONSOLE_LISTEN"), "loopback address of the local admin console (for example 127.0.0.1:7394); empty leaves it off")
-	routeProxyListen := fs.String("route-proxy-listen", os.Getenv("VERIFYX_ROUTE_PROXY_LISTEN"), "loopback address of the local route proxy that checks every forwarded request against the route allow-list (for example 127.0.0.1:7395); empty leaves it off")
-	routeProxyMaxAgeText := fs.String("route-proxy-max-age", envOr("VERIFYX_ROUTE_PROXY_MAX_AGE", routeproxy.DefaultMaxAge.String()), "how long the route proxy keeps forwarding on a route list VerifyX has not confirmed (1m to 24h)")
-	logLevel := fs.String("log-level", envOr("VERIFYX_LOG_LEVEL", "info"), "log level: debug, info, warn or error (debug also keeps the connector transport's raw output for the support bundle)")
+	consoleListen := fs.String("console-listen", os.Getenv("SIGILEN_CONSOLE_LISTEN"), "loopback address of the local admin console (for example 127.0.0.1:7394); empty leaves it off")
+	routeProxyListen := fs.String("route-proxy-listen", os.Getenv("SIGILEN_ROUTE_PROXY_LISTEN"), "loopback address of the local route proxy that checks every forwarded request against the route allow-list (for example 127.0.0.1:7395); empty leaves it off")
+	routeProxyMaxAgeText := fs.String("route-proxy-max-age", envOr("SIGILEN_ROUTE_PROXY_MAX_AGE", routeproxy.DefaultMaxAge.String()), "how long the route proxy keeps forwarding on a route list Sigilen has not confirmed (1m to 24h)")
+	logLevel := fs.String("log-level", envOr("SIGILEN_LOG_LEVEL", "info"), "log level: debug, info, warn or error (debug also keeps the connector transport's raw output for the support bundle)")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -320,7 +320,7 @@ func cmdRun(args []string) error {
 	if *routeProxyListen != "" {
 		stopProxy, err := startRouteProxy(ctx, *routeProxyListen, routeProxyMaxAge, store, reg)
 		if err != nil {
-			return fmt.Errorf("%w (unset --route-proxy-listen / VERIFYX_ROUTE_PROXY_LISTEN to disable it)", err)
+			return fmt.Errorf("%w (unset --route-proxy-listen / SIGILEN_ROUTE_PROXY_LISTEN to disable it)", err)
 		}
 		defer stopProxy()
 	}
@@ -350,7 +350,7 @@ func cmdRun(args []string) error {
 		}
 		bridgeKeys = ring
 		reportBridgeKeys(reg, ring)
-		// The response-signing key (VerifyX-Bridge-Signature) lives beside
+		// The response-signing key (Sigilen-Bridge-Signature) lives beside
 		// the state file too; created on first use, refused (never repaired)
 		// when not owner-only, rotated together with the HPKE key.
 		resp, err := respkey.LoadOrCreate(filepath.Join(filepath.Dir(path), respkey.FileName),
@@ -393,7 +393,7 @@ func cmdRun(args []string) error {
 	// Heartbeat with the health report. Started after the bridge is set up,
 	// so the first report already describes it.
 	// lastReport keeps the health report last built for a heartbeat, for the
-	// console's "Reported to VerifyX" card.
+	// console's "Reported to Sigilen" card.
 	var lastReport atomic.Pointer[console.SentReport]
 	sender := heartbeat.New(state.ControlPlane, state.ConnectorID, state.AgentToken, version, 30*time.Second)
 	sender.SetReporter(reg)
@@ -465,7 +465,7 @@ func cmdRun(args []string) error {
 		}
 		stopConsole, err := startConsole(ctx, *consoleListen, filepath.Dir(path), deps)
 		if err != nil {
-			return fmt.Errorf("%w (unset --console-listen / VERIFYX_CONSOLE_LISTEN to disable it)", err)
+			return fmt.Errorf("%w (unset --console-listen / SIGILEN_CONSOLE_LISTEN to disable it)", err)
 		}
 		defer stopConsole()
 	}
@@ -672,8 +672,8 @@ func cmdDoctor(args []string) error {
 	asJSON := fs.Bool("json", false, "emit JSON report (details include endpoint host names and paths)")
 	verbose := fs.Bool("verbose", false, "show endpoint host names and paths in the details")
 	statePath := fs.String("state", "", "state file path (its control plane URL and connector id are used; no secret is read)")
-	controlPlane := fs.String("control-plane", "", "control plane base URL (default: the enrolled one from the state file, else VERIFYX_CONTROL_PLANE)")
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file to check")
+	controlPlane := fs.String("control-plane", "", "control plane base URL (default: the enrolled one from the state file, else SIGILEN_CONTROL_PLANE)")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file to check")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -692,7 +692,7 @@ func cmdDoctor(args []string) error {
 	if *controlPlane != "" {
 		opts.ControlPlane = *controlPlane
 	} else if opts.ControlPlane == "" {
-		opts.ControlPlane = os.Getenv("VERIFYX_CONTROL_PLANE")
+		opts.ControlPlane = os.Getenv("SIGILEN_CONTROL_PLANE")
 	}
 	reports := doctor.Run(context.Background(), opts)
 	return writeDoctorReport(os.Stdout, reports, *asJSON, *verbose)
@@ -756,7 +756,7 @@ func resolveToken(flagValue, file string, stdin io.Reader) (string, error) {
 		return "", errors.New("use either --code or --code-file, not both")
 	case file == "":
 		if flagValue == "" {
-			return "", errors.New("--code-file (or --code) is required: enter the enrollment code from the VerifyX console")
+			return "", errors.New("--code-file (or --code) is required: enter the enrollment code from the Sigilen console")
 		}
 		return flagValue, nil
 	}

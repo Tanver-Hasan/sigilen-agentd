@@ -10,8 +10,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
 )
 
 type verifyRequestBody struct {

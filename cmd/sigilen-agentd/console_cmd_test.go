@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/console"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/console"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 var consolePaths = []string{"/", "/login", "/logout", "/checks", "/checks/run", "/routes", "/routes/sync",
@@ -205,7 +205,7 @@ func TestAgentExecutable(t *testing.T) {
 	orig := osExecutable
 	t.Cleanup(func() { osExecutable = orig })
 
-	exe := filepath.Join(t.TempDir(), "my agent", "verifyx-agentd")
+	exe := filepath.Join(t.TempDir(), "my agent", "sigilen-agentd")
 	if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
 		t.Fatal(err)
 	}

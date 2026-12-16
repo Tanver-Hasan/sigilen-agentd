@@ -1,6 +1,6 @@
 /dist/
-/verifyx-agentd
-/verifyx-agentd.exe
+/sigilen-agentd
+/sigilen-agentd.exe
 *.test
 *.out
 state.json

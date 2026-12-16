@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
 )
 
 const (

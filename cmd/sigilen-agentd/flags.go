@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // hideFlags makes fs's -help list every flag except the named ones: the
@@ -41,7 +41,7 @@ var deprecationNotes sync.Map
 // deprecated prints msg on standard error once per process.
 func deprecated(msg string) {
 	if _, seen := deprecationNotes.LoadOrStore(msg, true); !seen {
-		fmt.Fprintln(deprecationOut, "verifyx-agentd: "+msg)
+		fmt.Fprintln(deprecationOut, "sigilen-agentd: "+msg)
 	}
 }
 

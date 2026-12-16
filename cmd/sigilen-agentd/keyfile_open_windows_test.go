@@ -5,7 +5,7 @@ package main
 import (
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile/localfiletest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile/localfiletest"
 )
 
 // makeKeyFileTooOpen lets BUILTIN\Users read path, which the key loaders

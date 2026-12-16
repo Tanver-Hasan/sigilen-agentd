@@ -6,14 +6,14 @@
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">
-{{end}}<title>{{.Title}} - verifyx-agentd console</title>
+{{end}}<title>{{.Title}} - sigilen-agentd console</title>
 {{range .Stylesheets}}<link rel="stylesheet" href="/static/{{.}}">
 {{end}}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 {{if .Authed}}<div class="shell">
 <nav class="sidebar" aria-label="Main">
-<a class="brand" href="/"><span class="brand-mark" aria-hidden="true">VX</span><span class="brand-name">verifyx-agentd <span class="brand-sub">Local admin console</span></span></a>
+<a class="brand" href="/"><span class="brand-mark" aria-hidden="true">VX</span><span class="brand-name">sigilen-agentd <span class="brand-sub">Local admin console</span></span></a>
 <div class="nav-groups">
 {{range .NavGroups}}<div>
 <p class="nav-label" id="{{.ID}}">{{.Label}}</p>
@@ -43,7 +43,7 @@
 </div>
 </div>
 {{else}}<div class="solo">
-<header><p class="brand"><span class="brand-mark" aria-hidden="true">VX</span><span class="brand-name">verifyx-agentd <span class="brand-sub">Local admin console</span></span></p></header>
+<header><p class="brand"><span class="brand-mark" aria-hidden="true">VX</span><span class="brand-name">sigilen-agentd <span class="brand-sub">Local admin console</span></span></p></header>
 <main id="main">
 <div class="card">
 <div class="page-header">

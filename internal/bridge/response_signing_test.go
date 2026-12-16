@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/testclient"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/testclient"
 )
 
 // Every route signs its answer, and the reference client verifies it
@@ -129,7 +129,7 @@ func TestResponseTamperingDetected(t *testing.T) {
 // After "bridge key rotate" and a refresh the new key signs; the previous
 // key stays published with not_after. Nothing is confirmed in this test,
 // so the current key signs (the confirmation rule is tested in respkey and
-// cmd/verifyx-agentd).
+// cmd/sigilen-agentd).
 func TestResponseKeyRotation(t *testing.T) {
 	h := newVerifyHarness(t, vhOptions{})
 	old := h.resp.Current()

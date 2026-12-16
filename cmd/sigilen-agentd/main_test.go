@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
 )
 
 const testToken = "eyJhIjoidGVzdC10dW5uZWwtdG9rZW4ifQ"

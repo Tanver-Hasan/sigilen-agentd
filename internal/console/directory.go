@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 const (
@@ -117,7 +117,7 @@ func (s *Server) directoryView() directoryView {
 	case b.LDAPReachable == nil:
 		v.Reach = card{ID: "reach-h", Name: "Reachability", State: "off", Rows: []row{
 			{"Reachable", "not checked yet"},
-			{"When it is checked", "each time VerifyX calls the bridge's health endpoint"},
+			{"When it is checked", "each time Sigilen calls the bridge's health endpoint"},
 		}}
 	case *b.LDAPReachable:
 		v.Reach = card{ID: "reach-h", Name: "Reachability", State: "ok", Rows: []row{

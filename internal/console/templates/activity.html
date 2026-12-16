@@ -10,7 +10,7 @@
 {{range .Results}}<tr><th scope="row"><code>{{.Code}}</code></th><td>{{.Meaning}}</td><td class="num">{{.Count}}</td></tr>
 {{end}}</tbody>
 </table></div>
-{{else}}<p class="empty">No credential check has run since the agent started. VerifyX sends one when a user signs in with a directory password.</p>
+{{else}}<p class="empty">No credential check has run since the agent started. Sigilen sends one when a user signs in with a directory password.</p>
 {{end}}</section>
 <section class="card" aria-labelledby="latency-h">
 <div class="card-head"><h2 id="latency-h">How long checks take</h2></div>
@@ -29,9 +29,9 @@
 {{end}}</section>
 <section class="card" aria-labelledby="authz-h">
 <div class="card-head"><h2 id="authz-h">Request authorisation</h2></div>
-<p class="muted">Every request from VerifyX must carry a token signed by VerifyX for this connector. Denied requests never reach the directory.</p>
+<p class="muted">Every request from Sigilen must carry a token signed by Sigilen for this connector. Denied requests never reach the directory.</p>
 <table class="kv">
-<caption class="visually-hidden">Requests from VerifyX since the agent started</caption>
+<caption class="visually-hidden">Requests from Sigilen since the agent started</caption>
 <tbody>
 {{range .Requests.Rows}}<tr><th scope="row">{{.Key}}</th><td>{{.Value}}</td></tr>
 {{end}}</tbody>
@@ -45,5 +45,5 @@
 </table></div>
 {{else}}<p class="empty">No request has been denied since the agent started.</p>
 {{end}}</section>
-<p class="cli">Command line: <code>verifyx-agentd status</code> (the sign-ins line; <code>--json</code> for latency, in-flight and paused counts) and <code>verifyx-agentd events --event bridge_verify_credentials</code>.</p>
+<p class="cli">Command line: <code>sigilen-agentd status</code> (the sign-ins line; <code>--json</code> for latency, in-flight and paused counts) and <code>sigilen-agentd events --event bridge_verify_credentials</code>.</p>
 {{end}}{{end}}

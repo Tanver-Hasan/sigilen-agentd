@@ -40,7 +40,7 @@ type helperRecord struct {
 // fakeCloudflared records what it was started with, checks that it can bind
 // the metrics address it was given, and exits 3.
 func fakeCloudflared() {
-	rec := helperRecord{Args: os.Args, Token: os.Getenv("TUNNEL_TOKEN"), SecretEnvSeen: os.Getenv("VERIFYX_TEST_SECRET") != ""}
+	rec := helperRecord{Args: os.Args, Token: os.Getenv("TUNNEL_TOKEN"), SecretEnvSeen: os.Getenv("SIGILEN_TEST_SECRET") != ""}
 	for i, a := range os.Args {
 		if a == "--metrics" && i+1 < len(os.Args) {
 			if ln, err := net.Listen("tcp", os.Args[i+1]); err == nil {
@@ -92,7 +92,7 @@ func TestRunPinsMetricsToLoopbackAndReportsTransitions(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "helper.json")
 	t.Setenv("TUNNEL_TEST_HELPER", "1")
 	t.Setenv("TUNNEL_TEST_OUT", out)
-	t.Setenv("VERIFYX_TEST_SECRET", "must-not-reach-the-child")
+	t.Setenv("SIGILEN_TEST_SECRET", "must-not-reach-the-child")
 
 	rec := &recorder{}
 	sup, err := New(Config{Transport: exe, TunnelToken: "tok-123", Reporter: rec})
@@ -144,7 +144,7 @@ func TestRunPinsMetricsToLoopbackAndReportsTransitions(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"verifyx-transport", "tunnel", "--no-autoupdate", "--output", "json", "--metrics", addr, "run"}
+	want := []string{"sigilen-transport", "tunnel", "--no-autoupdate", "--output", "json", "--metrics", addr, "run"}
 	if !slices.Equal(got.Args, want) {
 		t.Fatalf("argv = %v, want %v", got.Args, want)
 	}
@@ -177,7 +177,7 @@ func TestNewValidatesMetricsAddress(t *testing.T) {
 
 func TestTransportArgsNeverCarryTheToken(t *testing.T) {
 	args := transportArgs("127.0.0.1:1")
-	if !slices.Equal(args, []string{"verifyx-transport", "tunnel", "--no-autoupdate", "--output", "json", "--metrics", "127.0.0.1:1", "run"}) {
+	if !slices.Equal(args, []string{"sigilen-transport", "tunnel", "--no-autoupdate", "--output", "json", "--metrics", "127.0.0.1:1", "run"}) {
 		t.Fatalf("args = %v", args)
 	}
 }

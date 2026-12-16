@@ -1,4 +1,4 @@
-// Package diag is "verifyx-agentd diag": one command an operator runs on
+// Package diag is "sigilen-agentd diag": one command an operator runs on
 // the host to test every hop the agent depends on and to collect what
 // support needs into one archive, with a readable summary.
 //
@@ -32,13 +32,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // Defaults and bounds.
@@ -175,7 +175,7 @@ func Run(ctx context.Context, opts Options) *Result {
 	timed(func() doctor.Report {
 		if opts.StatePath == "" {
 			return doctor.Report{Name: "state", Status: doctor.StatusWarn, Detail: "no state file path",
-				Hint: "pass --state, or enroll with \"verifyx-agentd enroll\""}
+				Hint: "pass --state, or enroll with \"sigilen-agentd enroll\""}
 		}
 		stateDir = filepath.Dir(opts.StatePath)
 		p, err := config.LoadPublic(opts.StatePath)
@@ -183,7 +183,7 @@ func Run(ctx context.Context, opts Options) *Result {
 			return doctor.Report{Name: "state", Status: doctor.StatusWarn,
 				Detail:  "not enrolled: no readable state file at " + opts.StatePath,
 				Summary: "not enrolled: no readable state file",
-				Hint:    "enroll with \"verifyx-agentd enroll\", or pass the --state the agent uses"}
+				Hint:    "enroll with \"sigilen-agentd enroll\", or pass the --state the agent uses"}
 		}
 		pub = p
 		res.Enrolled = true

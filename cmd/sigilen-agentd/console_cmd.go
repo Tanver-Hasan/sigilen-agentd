@@ -24,18 +24,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/console"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/console"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 // cmdConsole: "console url" prints the console address and the current
 // one-time code. Exit 2 when the console is not running or not enabled.
 func cmdConsole(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "url" {
-		return &exitError{code: 2, msg: "usage: verifyx-agentd console url [--state <path>]"}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd console url [--state <path>]"}
 	}
 	fs := flag.NewFlagSet("console url", flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path (console.token is read from its directory)")
@@ -48,7 +48,7 @@ func cmdConsole(args []string, out io.Writer) error {
 	}
 	creds, err := console.ReadCredentials(filepath.Dir(path))
 	if err != nil {
-		return &exitError{code: 2, msg: err.Error() + ".\nStart the agent with --console-listen 127.0.0.1:7394 (or VERIFYX_CONSOLE_LISTEN), " +
+		return &exitError{code: 2, msg: err.Error() + ".\nStart the agent with --console-listen 127.0.0.1:7394 (or SIGILEN_CONSOLE_LISTEN), " +
 			"and run this command as an account that can read the agent's state directory."}
 	}
 	fmt.Fprintf(out, "console:       %s\none-time code: %s\n", creds.URL, creds.Code)
@@ -121,7 +121,7 @@ func cmdRoutes(args []string, out io.Writer) error {
 			}
 			fmt.Fprintln(out, line)
 		}
-		fmt.Fprintln(out, "last sync time and fail-closed state: verifyx-agentd status")
+		fmt.Fprintln(out, "last sync time and fail-closed state: sigilen-agentd status")
 	}
 	if loadErr != nil {
 		return &exitError{code: 1}
@@ -194,11 +194,11 @@ func cmdDirectory(args []string, out io.Writer) error {
 		return cmdDirectoryVerify(args[1:], out)
 	}
 	if len(args) == 0 || (args[0] != "test" && args[0] != "lookup") {
-		return &exitError{code: 2, msg: "usage: verifyx-agentd directory test|lookup|verify --bridge-config <path> ..."}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd directory test|lookup|verify --bridge-config <path> ..."}
 	}
 	sub := args[0]
 	fs := flag.NewFlagSet("directory "+sub, flag.ContinueOnError)
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file")
 	filter := fs.String("filter", "(objectClass=*)", "test: LDAP filter (attributes must be on the allow-list)")
 	scope := fs.String("scope", "sub", "test: base, one or sub")
 	attribute := fs.String("attribute", "", "lookup: sign-in attribute, for example sAMAccountName")
@@ -207,7 +207,7 @@ func cmdDirectory(args []string, out io.Writer) error {
 		return err
 	}
 	if *bridgeConfig == "" {
-		return &exitError{code: 2, msg: "--bridge-config (or VERIFYX_BRIDGE_CONFIG) is required"}
+		return &exitError{code: 2, msg: "--bridge-config (or SIGILEN_BRIDGE_CONFIG) is required"}
 	}
 	cfg, err := bridge.LoadConfig(*bridgeConfig)
 	if err != nil {
@@ -275,10 +275,10 @@ func writeQueryResult(out io.Writer, sub string, res *bridge.QueryResult) {
 // The bind password is never read.
 func cmdConfig(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "show" {
-		return &exitError{code: 2, msg: "usage: verifyx-agentd config show [--bridge-config <path>] [--state <path>]"}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd config show [--bridge-config <path>] [--state <path>]"}
 	}
 	fs := flag.NewFlagSet("config show", flag.ContinueOnError)
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file")
 	statePath := fs.String("state", "", "state file path")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err

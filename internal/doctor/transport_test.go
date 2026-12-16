@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 func TestEgressChecksAreNamedNeutrally(t *testing.T) {
@@ -63,7 +63,7 @@ func TestVersionAtLeast(t *testing.T) {
 // single argument --version it prints a version line and exits.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == "--version" {
-		fmt.Println("verifyx-transport version 2026.6.0 (built 2026-06-01)")
+		fmt.Println("sigilen-transport version 2026.6.0 (built 2026-06-01)")
 		os.Exit(0)
 	}
 	os.Exit(m.Run())

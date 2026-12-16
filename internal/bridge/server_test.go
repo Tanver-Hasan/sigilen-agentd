@@ -24,8 +24,8 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
 )
 
 type fakeDir struct {
@@ -238,7 +238,7 @@ func TestHealthOK(t *testing.T) {
 
 func TestHealthDegradedDoesNotLeak(t *testing.T) {
 	h := newHarness(t)
-	h.dir.pingErr = fmt.Errorf("%w: bind CN=svc-verifyx,OU=Service,DC=corp,DC=example: secret detail", ldapconn.ErrUnavailable)
+	h.dir.pingErr = fmt.Errorf("%w: bind CN=svc-sigilen,OU=Service,DC=corp,DC=example: secret detail", ldapconn.ErrUnavailable)
 	w := h.do(http.MethodGet, routeHealth, nil, true)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d", w.Code)
@@ -247,7 +247,7 @@ func TestHealthDegradedDoesNotLeak(t *testing.T) {
 	if got.Status != "degraded" || got.LDAP.Reachable {
 		t.Fatalf("health = %+v", got)
 	}
-	for _, leak := range []string{"svc-verifyx", "secret detail", "CN="} {
+	for _, leak := range []string{"svc-sigilen", "secret detail", "CN="} {
 		if strings.Contains(w.Body.String(), leak) || strings.Contains(h.logs.String(), leak) {
 			t.Fatalf("%q leaked in body or logs", leak)
 		}
@@ -531,7 +531,7 @@ func TestSearchAcceptsRangedAttributeAndReturnsRangedName(t *testing.T) {
 	}
 }
 
-// The default user_filter and the VerifyX console's pre-provisioning lookup
+// The default user_filter and the Sigilen console's pre-provisioning lookup
 // both use objectCategory, so the default allow-list must accept it in a
 // filter (it was refused as filter_attribute_not_allowed against a real AD).
 func TestSearchDefaultAllowListAcceptsObjectCategory(t *testing.T) {

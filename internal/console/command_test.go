@@ -10,9 +10,9 @@ import (
 
 func TestQuotePOSIX(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"/opt/verifyx-agentd/verifyx-agentd", `'/opt/verifyx-agentd/verifyx-agentd'`},
-		{"/opt/my agent/verifyx-agentd", `'/opt/my agent/verifyx-agentd'`},
-		{"/opt/it's/verifyx-agentd", `'/opt/it'\''s/verifyx-agentd'`},
+		{"/opt/sigilen-agentd/sigilen-agentd", `'/opt/sigilen-agentd/sigilen-agentd'`},
+		{"/opt/my agent/sigilen-agentd", `'/opt/my agent/sigilen-agentd'`},
+		{"/opt/it's/sigilen-agentd", `'/opt/it'\''s/sigilen-agentd'`},
 		{`/opt/$HOME/"x"/a;b`, `'/opt/$HOME/"x"/a;b'`},
 		{"/opt/agentés/ü", `'/opt/agentés/ü'`},
 		{"", `''`},
@@ -25,9 +25,9 @@ func TestQuotePOSIX(t *testing.T) {
 
 func TestQuotePowerShell(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{`C:\Program Files\verifyx-agentd\verifyx-agentd.exe`, `"C:\Program Files\verifyx-agentd\verifyx-agentd.exe"`},
-		{`\\fileserver\share\verifyx-agentd.exe`, `"\\fileserver\share\verifyx-agentd.exe"`},
-		{`C:\Agents\Zoë\verifyx-agentd.exe`, `"C:\Agents\Zoë\verifyx-agentd.exe"`},
+		{`C:\Program Files\sigilen-agentd\sigilen-agentd.exe`, `"C:\Program Files\sigilen-agentd\sigilen-agentd.exe"`},
+		{`\\fileserver\share\sigilen-agentd.exe`, `"\\fileserver\share\sigilen-agentd.exe"`},
+		{`C:\Agents\Zoë\sigilen-agentd.exe`, `"C:\Agents\Zoë\sigilen-agentd.exe"`},
 		{`C:\it's\a.exe`, `"C:\it's\a.exe"`},
 		// Anything double quotes would expand or end goes in single quotes.
 		{`C:\$env\a.exe`, `'C:\$env\a.exe'`},
@@ -45,8 +45,8 @@ func TestQuotePowerShell(t *testing.T) {
 
 func TestQuoteCmd(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{`C:\Program Files\verifyx-agentd\verifyx-agentd.exe`, `"C:\Program Files\verifyx-agentd\verifyx-agentd.exe"`},
-		{`\\fileserver\share\a & b\verifyx-agentd.exe`, `"\\fileserver\share\a & b\verifyx-agentd.exe"`},
+		{`C:\Program Files\sigilen-agentd\sigilen-agentd.exe`, `"C:\Program Files\sigilen-agentd\sigilen-agentd.exe"`},
+		{`\\fileserver\share\a & b\sigilen-agentd.exe`, `"\\fileserver\share\a & b\sigilen-agentd.exe"`},
 		{`C:\Zoë\a.exe`, `"C:\Zoë\a.exe"`},
 		{`C:\bad"name\a.exe`, `"C:\badname\a.exe"`},
 		{"", `""`},
@@ -58,27 +58,27 @@ func TestQuoteCmd(t *testing.T) {
 }
 
 func TestSignInCommands(t *testing.T) {
-	win := signInCommands("windows", `C:\Program Files\verifyx-agentd\verifyx-agentd.exe`, `C:\ProgramData\verifyx-agentd\state.json`)
+	win := signInCommands("windows", `C:\Program Files\sigilen-agentd\sigilen-agentd.exe`, `C:\ProgramData\sigilen-agentd\state.json`)
 	want := []signInCommand{
-		{"PowerShell", `& "C:\Program Files\verifyx-agentd\verifyx-agentd.exe" console url --state "C:\ProgramData\verifyx-agentd\state.json"`},
-		{"Command Prompt", `"C:\Program Files\verifyx-agentd\verifyx-agentd.exe" console url --state "C:\ProgramData\verifyx-agentd\state.json"`},
+		{"PowerShell", `& "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" console url --state "C:\ProgramData\sigilen-agentd\state.json"`},
+		{"Command Prompt", `"C:\Program Files\sigilen-agentd\sigilen-agentd.exe" console url --state "C:\ProgramData\sigilen-agentd\state.json"`},
 	}
 	if len(win) != 2 || win[0] != want[0] || win[1] != want[1] {
 		t.Errorf("windows = %#v", win)
 	}
-	if got := signInCommands("windows", `C:\a\verifyx-agentd.exe`, ""); got[0].Line != `& "C:\a\verifyx-agentd.exe" console url` || got[1].Line != `"C:\a\verifyx-agentd.exe" console url` {
+	if got := signInCommands("windows", `C:\a\sigilen-agentd.exe`, ""); got[0].Line != `& "C:\a\sigilen-agentd.exe" console url` || got[1].Line != `"C:\a\sigilen-agentd.exe" console url` {
 		t.Errorf("windows without state = %#v", got)
 	}
-	if got := signInCommands("windows", "", ""); got[0].Line != "verifyx-agentd.exe console url" || got[1].Line != "verifyx-agentd.exe console url" {
+	if got := signInCommands("windows", "", ""); got[0].Line != "sigilen-agentd.exe console url" || got[1].Line != "sigilen-agentd.exe console url" {
 		t.Errorf("windows without executable = %#v", got)
 	}
 	for _, goos := range []string{"linux", "darwin", "freebsd"} {
-		got := signInCommands(goos, "/opt/verifyx-agentd/verifyx-agentd", "/var/lib/verifyx-agentd/state.json")
-		if len(got) != 1 || got[0].Line != `'/opt/verifyx-agentd/verifyx-agentd' console url --state '/var/lib/verifyx-agentd/state.json'` {
+		got := signInCommands(goos, "/opt/sigilen-agentd/sigilen-agentd", "/var/lib/sigilen-agentd/state.json")
+		if len(got) != 1 || got[0].Line != `'/opt/sigilen-agentd/sigilen-agentd' console url --state '/var/lib/sigilen-agentd/state.json'` {
 			t.Errorf("%s = %#v", goos, got)
 		}
 	}
-	if got := signInCommands("linux", "", ""); got[0].Line != "verifyx-agentd console url" {
+	if got := signInCommands("linux", "", ""); got[0].Line != "sigilen-agentd console url" {
 		t.Errorf("linux without executable = %#v", got)
 	}
 	if !strings.Contains(signInRunAs("windows"), "Run as administrator") || strings.Contains(signInRunAs("linux"), "administrator") {
@@ -89,7 +89,7 @@ func TestSignInCommands(t *testing.T) {
 // TestSignInPageShowsThisAgentsCommandWithoutTheStatePath: the page needs
 // no session, so it names the executable but never the state file.
 func TestSignInPageShowsThisAgentsCommandWithoutTheStatePath(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "my agent", "verifyx-agentd")
+	exe := filepath.Join(t.TempDir(), "my agent", "sigilen-agentd")
 	h := newHarness(t, options{executable: exe})
 	body := h.get("/login").body
 	for _, c := range signInCommands(runtime.GOOS, exe, "") {
@@ -103,14 +103,14 @@ func TestSignInPageShowsThisAgentsCommandWithoutTheStatePath(t *testing.T) {
 			t.Fatalf("sign-in page shows the state path %q", leak)
 		}
 	}
-	if !strings.Contains(body, "--state") || !strings.Contains(body, "VERIFYX_AGENTD_STATE") {
+	if !strings.Contains(body, "--state") || !strings.Contains(body, "SIGILEN_AGENTD_STATE") {
 		t.Error("sign-in page does not say how to pass a state file")
 	}
 	wellFormed(t, "login", body)
 }
 
 func TestSupportPageShowsTheFullSignInCommand(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "verifyx-agentd")
+	exe := filepath.Join(t.TempDir(), "sigilen-agentd")
 	h := newHarnessLoggedIn(t, options{executable: exe})
 	body := h.get("/bundle").body
 	statePath := filepath.Join(h.stateDir, "state.json")
@@ -123,7 +123,7 @@ func TestSupportPageShowsTheFullSignInCommand(t *testing.T) {
 }
 
 func TestHostileExecutablePathIsEscaped(t *testing.T) {
-	exe := `/opt/x"><script>alert(1)</script>/verifyx-agentd`
+	exe := `/opt/x"><script>alert(1)</script>/sigilen-agentd`
 	h := newHarness(t, options{executable: exe})
 	login := h.get("/login").body
 	h.login()

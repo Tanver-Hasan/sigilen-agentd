@@ -18,7 +18,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
 )
 
 // issuer serves a JWKS over TLS; its TLS port doubles as an "LDAPS" server
@@ -155,8 +155,8 @@ func bridgeConfig(t *testing.T, srv *httptest.Server, ldapAddr string, passwordE
 
 func TestBridgeChecksWithoutSecrets(t *testing.T) {
 	srv := issuer(t, nil)
-	t.Setenv("VERIFYX_DOCTOR_TEST_PW", "doctor-env-secret")
-	path := bridgeConfig(t, srv, srv.Listener.Addr().String(), "VERIFYX_DOCTOR_TEST_PW")
+	t.Setenv("SIGILEN_DOCTOR_TEST_PW", "doctor-env-secret")
+	path := bridgeConfig(t, srv, srv.Listener.Addr().String(), "SIGILEN_DOCTOR_TEST_PW")
 	reports := Run(context.Background(), Options{SkipEgress: true, BridgeConfig: path, ConnectorID: "conn_abc", HTTPClient: srv.Client()})
 	m := byName(reports)
 	for name, want := range map[string]string{
@@ -173,7 +173,7 @@ func TestBridgeChecksWithoutSecrets(t *testing.T) {
 	if !strings.Contains(m["ldap_tls"].Detail, "TLS 1.") || !strings.Contains(m["ldap_tls"].Detail, "expires") {
 		t.Fatalf("tls = %+v", m["ldap_tls"])
 	}
-	if os.Getenv("VERIFYX_DOCTOR_TEST_PW") != "doctor-env-secret" {
+	if os.Getenv("SIGILEN_DOCTOR_TEST_PW") != "doctor-env-secret" {
 		t.Fatal("the bind password variable was read and cleared without secrets")
 	}
 	raw, _ := json.Marshal(reports)
@@ -257,12 +257,12 @@ func TestLegacyReportWithoutStatus(t *testing.T) {
 // variable is already cleared) still lets the bind check run.
 func TestPreloadedBridgeConfig(t *testing.T) {
 	srv := issuer(t, nil)
-	t.Setenv("VERIFYX_DOCTOR_PRELOAD_PW", "preload-secret")
-	cfg, err := bridge.LoadConfig(bridgeConfig(t, srv, srv.Listener.Addr().String(), "VERIFYX_DOCTOR_PRELOAD_PW"))
+	t.Setenv("SIGILEN_DOCTOR_PRELOAD_PW", "preload-secret")
+	cfg, err := bridge.LoadConfig(bridgeConfig(t, srv, srv.Listener.Addr().String(), "SIGILEN_DOCTOR_PRELOAD_PW"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, set := os.LookupEnv("VERIFYX_DOCTOR_PRELOAD_PW"); set {
+	if _, set := os.LookupEnv("SIGILEN_DOCTOR_PRELOAD_PW"); set {
 		t.Fatal("LoadConfig did not clear the variable")
 	}
 	m := byName(Run(context.Background(), Options{SkipEgress: true, Bridge: cfg, WithSecrets: true, HTTPClient: srv.Client()}))

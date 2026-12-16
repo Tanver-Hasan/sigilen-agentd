@@ -18,8 +18,8 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
 )
 
 // Defaults and hard limits for the bridge configuration.
@@ -37,7 +37,7 @@ const (
 
 // DefaultAllowedAttributes is the Active Directory attribute allow-list used
 // when ldap.allowed_attributes is not set. objectCategory is on it because
-// DefaultUserFilter and the VerifyX console's user lookup filter on it.
+// DefaultUserFilter and the Sigilen console's user lookup filter on it.
 var DefaultAllowedAttributes = []string{
 	"objectGUID", "sAMAccountName", "userPrincipalName", "mail", "givenName", "sn",
 	"displayName", "memberOf", "userAccountControl", "distinguishedName", "cn",

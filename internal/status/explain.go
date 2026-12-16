@@ -13,9 +13,9 @@ type Explanation struct {
 	Action string
 }
 
-// Hops: the links between VerifyX and the directory, as people name them.
+// Hops: the links between Sigilen and the directory, as people name them.
 const (
-	HopControlPlane   = "VerifyX control plane"
+	HopControlPlane   = "Sigilen control plane"
 	HopNetwork        = "Connector network"
 	HopDirectory      = "Directory server"
 	HopServiceAccount = "Service account"
@@ -28,7 +28,7 @@ const (
 var explanations = map[string]Explanation{
 	ReasonTunnelStopped: {
 		Hop:     HopNetwork,
-		Summary: "The tunnel is stopped, so VerifyX cannot reach anything through this connector.",
+		Summary: "The tunnel is stopped, so Sigilen cannot reach anything through this connector.",
 		Action:  "Restart the agent. If it stops again, read the agent log for agentd_tunnel_exited events.",
 	},
 	ReasonTunnelNotRunning: {
@@ -38,23 +38,23 @@ var explanations = map[string]Explanation{
 	},
 	ReasonTunnelNotReady: {
 		Hop:     HopNetwork,
-		Summary: "The connector transport is running but has no connection to the VerifyX connector network.",
+		Summary: "The connector transport is running but has no connection to the Sigilen connector network.",
 		Action:  "Run doctor and allow outbound TCP and UDP 7844 to the connector network endpoints listed in the README; QUIC must not be blocked.",
 	},
 	ReasonTunnelReadinessUnknown: {
 		Hop:     HopNetwork,
 		Summary: "The agent could not read the connector transport's readiness endpoint, so it cannot tell whether the tunnel is connected.",
-		Action:  "Run doctor to check the connector transport (verifyx-transport, shipped beside the agent) and make sure nothing else uses its metrics port.",
+		Action:  "Run doctor to check the connector transport (sigilen-transport, shipped beside the agent) and make sure nothing else uses its metrics port.",
 	},
 	ReasonHeartbeatFailing: {
 		Hop:     HopControlPlane,
-		Summary: "Heartbeats to the VerifyX control plane are failing, so the console may show this connector as offline.",
+		Summary: "Heartbeats to the Sigilen control plane are failing, so the console may show this connector as offline.",
 		Action:  "Run doctor to check HTTPS to the control plane, the proxy settings and the clock.",
 	},
 	ReasonRoutesFailClosed: {
 		Hop:     HopControlPlane,
 		Summary: "The route allow-list was emptied to deny every route, because it was revoked, invalid or unreadable.",
-		Action:  "Check the connector in the VerifyX console; re-enroll if it was revoked or deleted.",
+		Action:  "Check the connector in the Sigilen console; re-enroll if it was revoked or deleted.",
 	},
 	ReasonLDAPUnreachable: {
 		Hop:     HopDirectory,
@@ -63,12 +63,12 @@ var explanations = map[string]Explanation{
 	},
 	ReasonClockSkew: {
 		Hop:     HopClock,
-		Summary: "This host's clock differs from the VerifyX control plane's by more than two minutes, which makes signed tokens fail.",
+		Summary: "This host's clock differs from the Sigilen control plane's by more than two minutes, which makes signed tokens fail.",
 		Action:  "Synchronise the clock with NTP (on Windows: w32tm /resync), then wait for the next heartbeat.",
 	},
 	ReasonRouteProxyNotForwarding: {
 		Hop:     HopRouteProxy,
-		Summary: "The local route proxy refuses every request: it is not serving, or the route allow-list is missing, emptied, or not confirmed by VerifyX within its maximum age.",
+		Summary: "The local route proxy refuses every request: it is not serving, or the route allow-list is missing, emptied, or not confirmed by Sigilen within its maximum age.",
 		Action:  "Run status to see route_proxy.refusing_reason; check route sync to the control plane (doctor) and that nothing else uses the proxy's port.",
 	},
 	ReasonJWKSUnavailable: {

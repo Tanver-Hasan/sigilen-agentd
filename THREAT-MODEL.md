@@ -11,15 +11,15 @@ The directory bridge runs on a customer host and turns HTTP calls into LDAP oper
 ### Controls
 
 - Every bridge route requires a compact JWT whose alg is exactly ES256, verified with go-jose against the JWKS of the issuer pinned in the bridge config (never taken from the token). alg none, HMAC and header-supplied keys (jwk, jku, x5u, crit) are refused. (`internal/bridge/reqauth/reqauth.go`)
-- Token confusion: typ must be verifyx-bridge+jwt and aud must contain urn:verifyx:connector:<this connector>, so an access token, ID token or a token for another connector signed by the same tenant key is refused. (`internal/bridge/reqauth/reqauth.go`)
+- Token confusion: typ must be sigilen-bridge+jwt and aud must contain urn:sigilen:connector:<this connector>, so an access token, ID token or a token for another connector signed by the same tenant key is refused. (`internal/bridge/reqauth/reqauth.go`)
 - Replay and tampering: lifetime is at most 120 s, the jti is remembered until expiry in a bounded cache that refuses new tokens when full, and the token is bound to the HTTP method, the path (no query string) and the SHA-256 of the body, compared in constant time. (`internal/bridge/reqauth/reqauth.go`)
-- The bridge listens on a loopback address only, and starts only when a bridge config is passed to agentd run and names the enrolled connector. (`internal/bridge/config.go`, `cmd/verifyx-agentd/main.go`)
-- Forged answers: every response written after the request token verified carries `VerifyX-Bridge-Signature`, an ES256 compact JWS (go-jose) over the request token's jti, the HTTP status and the SHA-256 of the exact body, with a key only the agent holds (`bridge-response.key`, owner-only, rotated with the HPKE key). Another holder of the transport credential, or anything on the tunnel path, can no longer answer in the agent's name or alter an answer (for example turn `invalid_credentials` into `ok`, or change groups) without the Worker noticing, once the Worker verifies it (`testclient.VerifyResponse` is the reference). Responses refused before the token verified (401, 404) are unsigned and carry nothing to trust. (`internal/bridge/server.go`, `internal/bridge/respkey`, `internal/bridge/testclient/respverify.go`)
+- The bridge listens on a loopback address only, and starts only when a bridge config is passed to agentd run and names the enrolled connector. (`internal/bridge/config.go`, `cmd/sigilen-agentd/main.go`)
+- Forged answers: every response written after the request token verified carries `Sigilen-Bridge-Signature`, an ES256 compact JWS (go-jose) over the request token's jti, the HTTP status and the SHA-256 of the exact body, with a key only the agent holds (`bridge-response.key`, owner-only, rotated with the HPKE key). Another holder of the transport credential, or anything on the tunnel path, can no longer answer in the agent's name or alter an answer (for example turn `invalid_credentials` into `ok`, or change groups) without the Worker noticing, once the Worker verifies it (`testclient.VerifyResponse` is the reference). Responses refused before the token verified (401, 404) are unsigned and carry nothing to trust. (`internal/bridge/server.go`, `internal/bridge/respkey`, `internal/bridge/testclient/respverify.go`)
 
 ### Gaps
 
 - The jti replay cache is per agentd process: after a restart, or with two agents on one connector, a captured token can be replayed once within its 120 s lifetime. mTLS between the tenant Worker and the bridge (approved as a second layer) is not built, and the tenant Worker does not mint these tokens yet.
-- Response signatures protect only once the Worker refuses an unsigned or unverifiable response; until VerifyX enforces them (in progress against the contract in `internal/bridge/doc.go`), a forged answer is still accepted. The response key is not in a hardware or OS key store (as for the HPKE key, T10).
+- Response signatures protect only once the Worker refuses an unsigned or unverifiable response; until Sigilen enforces them (in progress against the contract in `internal/bridge/doc.go`), a forged answer is still accepted. The response key is not in a hardware or OS key store (as for the HPKE key, T10).
 
 ### Tests
 
@@ -70,7 +70,7 @@ The bridge holds a directory service account and will later carry user passwords
 
 **Severity:** high · **Status:** mitigated
 
-Even an authentic caller should not be able to read secrets held in the directory (password attributes, LAPS) or objects outside the subtree the customer configured, and a bug or compromise on the VerifyX side should not become full directory read. Filters are attacker-shaped input by the time they reach LDAP, and unbounded searches can exhaust the agent or the domain controller.
+Even an authentic caller should not be able to read secrets held in the directory (password attributes, LAPS) or objects outside the subtree the customer configured, and a bug or compromise on the Sigilen side should not become full directory read. Filters are attacker-shaped input by the time they reach LDAP, and unbounded searches can exhaust the agent or the domain controller.
 
 ### Controls
 
@@ -112,7 +112,7 @@ The status listener answers on a loopback port, and any local account (or a web 
 
 - `internal/statusapi/statusapi_test.go`
 - `internal/status/events_test.go`
-- `cmd/verifyx-agentd/status_cmd_test.go`
+- `cmd/sigilen-agentd/status_cmd_test.go`
 
 ## T6. A support bundle or diagnostics archive leaks credentials or directory data
 
@@ -124,19 +124,19 @@ Operators attach support bundles to tickets and email. A bundle that held the tr
 
 - Redaction is by allow-list. Every file is built from named fields. The state file is read with a loader that decodes only the connector id and control plane URL and then zeroes the buffer. The bridge config is read with a loader that validates the password source without opening the file or reading the variable. `bind_dn` and `base_dn` are replaced by a marker. (`internal/bundle/bundle.go`, `internal/config/config.go`, `internal/bridge/config.go`)
 - `doctor` runs in the bundle without secrets, so the bind and base-DN checks are skipped. `environment.txt` lists only whether known variables are set, never their values, and never looks up the bind password variable. Event fields from the running agent are filtered again against the ring's allow-list. (`internal/bundle/bundle.go`, `internal/doctor/doctor.go`)
-- The bundle file is created with mode 0600 and is never written over an existing file without `--force`. The command reminds the operator to review it. (`internal/bundle/bundle.go`, `cmd/verifyx-agentd/status_cmd.go`)
-- `diag` (the diagnostics archive) holds the bundle's files plus its own, each built from named fields: host facts, this host's interfaces and addresses, DNS and connection timings, TLS facts (read from the handshake or from its verification error; verification is never turned off), HTTP status and JWKS key count, path-test statistics, the route list, the health report without the transport version tag, a live capture of counts and states, and a manifest. It runs doctor with the bind password, which is held in memory only (as `doctor --bridge-config` does). Proxy URLs are reduced to scheme, host and port. It never reads `bridge-hpke.key`, `console.token` or the state file's credentials, and reads `status.token` only to call the status listener. The archive is written owner-only through `internal/localfile` and never over an existing file without `--force`. Anyone who can read the state folder (and, for the bind test, the bind password source) can create one. (`internal/diag`, `cmd/verifyx-agentd/diag_cmd.go`)
+- The bundle file is created with mode 0600 and is never written over an existing file without `--force`. The command reminds the operator to review it. (`internal/bundle/bundle.go`, `cmd/sigilen-agentd/status_cmd.go`)
+- `diag` (the diagnostics archive) holds the bundle's files plus its own, each built from named fields: host facts, this host's interfaces and addresses, DNS and connection timings, TLS facts (read from the handshake or from its verification error; verification is never turned off), HTTP status and JWKS key count, path-test statistics, the route list, the health report without the transport version tag, a live capture of counts and states, and a manifest. It runs doctor with the bind password, which is held in memory only (as `doctor --bridge-config` does). Proxy URLs are reduced to scheme, host and port. It never reads `bridge-hpke.key`, `console.token` or the state file's credentials, and reads `status.token` only to call the status listener. The archive is written owner-only through `internal/localfile` and never over an existing file without `--force`. Anyone who can read the state folder (and, for the bind test, the bind password source) can create one. (`internal/diag`, `cmd/sigilen-agentd/diag_cmd.go`)
 
 ### Gaps
 
 - The bundle still names hosts, addresses, the connector id and the issuer. It is meant to be reviewed before it is shared.
-- The diagnostics archive also names this host's network interfaces and addresses, the directory server's names and addresses, its certificate subject, the route list's upstreams and, in `reachability.verbose.json` and `doctor.json`, the connector network's host names. It is a map of part of the customer's network and should be shared only with VerifyX support.
+- The diagnostics archive also names this host's network interfaces and addresses, the directory server's names and addresses, its certificate subject, the route list's upstreams and, in `reachability.verbose.json` and `doctor.json`, the connector network's host names. It is a map of part of the customer's network and should be shared only with Sigilen support.
 
 ### Tests
 
 - `internal/bundle/bundle_test.go` builds bundles from fixtures with recognisable fake secrets in every secret-bearing field, plus a careless log line, and asserts that none of them occurs in any decompressed entry or in the raw zip.
 - `internal/config/config_test.go`, `internal/bridge/report_test.go`
-- `cmd/verifyx-agentd/diag_cmd_test.go` runs `diag` end to end against fake endpoints with a planted transport and agent credential, console token, HPKE private key, status token, bind DN and password, base DN, proxy user and password, and a directory user's DN, login and password, and asserts that none occurs in any archive file or the terminal output, that the archive matches its manifest, that every file is well-formed, and that the output file is owner-only; `internal/diag/diag_test.go` covers each collector, including the TLS-inspection finding with an untrusted certificate.
+- `cmd/sigilen-agentd/diag_cmd_test.go` runs `diag` end to end against fake endpoints with a planted transport and agent credential, console token, HPKE private key, status token, bind DN and password, base DN, proxy user and password, and a directory user's DN, login and password, and asserts that none occurs in any archive file or the terminal output, that the archive matches its manifest, that every file is well-formed, and that the output file is owner-only; `internal/diag/diag_test.go` covers each collector, including the TLS-inspection finding with an untrusted certificate.
 
 ## T7. The connector transport's metrics listener is exposed or spoofed, or the transport changes under the agent
 
@@ -168,7 +168,7 @@ The console runs in the same process as the directory service account and the tr
 
 ### Controls
 
-- Off by default; its own loopback listener and handler, separate from the bridge and the status listener. It never serves `/v1/*`, `/status` or `/events`, and neither of the others serves a console path. (`internal/console/console.go`, `internal/console/http.go`, `cmd/verifyx-agentd/main.go`)
+- Off by default; its own loopback listener and handler, separate from the bridge and the status listener. It never serves `/v1/*`, `/status` or `/events`, and neither of the others serves a console path. (`internal/console/console.go`, `internal/console/http.go`, `cmd/sigilen-agentd/main.go`)
 - Authentication is proof of local privilege with no password database. At every start a random 256-bit one-time code is written, with the console address, to `console.token` beside the state file (owner-only, see T14). It is exchanged once through a POST form for a session, and a fresh code immediately replaces it, so the file never holds a used code. Reading the state directory already gives the transport credential, so the console grants that account nothing new, and there is no password to store, guess or leak. The code is never accepted in a URL. The sign-in page, which needs no session, shows the `console url` command with the agent's own program path, which any local account can already read from the process list, but never the state file path, which the status listener serves only with its token; the Support screen shows the command with the state path after sign-in. (`internal/console/console.go`, `internal/console/command.go`, `internal/console/templates/login.html`)
 - Sessions: a random 256-bit id in an `HttpOnly; SameSite=Strict; Path=/` cookie named per port, stored only as a SHA-256 digest, 15 minutes idle and 8 hours absolute, at most 4 (the least recently used is evicted), all gone on restart. There is no `Secure` flag because the console is plain HTTP on loopback, where a Secure cookie would never be sent back. Sign-in is rate limited: 5 wrong codes within a minute lock sign-in for a minute, even for the right code. Comparisons are constant time. (`internal/console/console.go`)
 - DNS rebinding and cross-site requests: the Host header must be exactly `127.0.0.1:<port>`, `[::1]:<port>` or `localhost:<port>`. Every non-GET needs a same-origin signal and the session's synchronizer token. `Sec-Fetch-Site` must be `same-origin` or `none`, or, when it is absent, `Origin` must be absent or equal `http://<Host>`. `same-site` is refused because another localhost port is same-site, and a cookie is not port-scoped. `Origin: null` is accepted only with `Sec-Fetch-Site: same-origin` or `none`, because Chromium sends it for same-origin form posts under `Referrer-Policy: no-referrer`. The sign-in form uses a double-submit token. GET handlers change nothing; the bundle download is a POST. (`internal/console/http.go`)
@@ -176,7 +176,7 @@ The console runs in the same process as the directory service account and the tr
 - Read-only by design: no configuration editing, import or export, no file-path input, no feature that runs a command, script or hook. The actions are route sync, checks, directory test and lookup, certificate read, bundle, sign-in and sign-out. They are rate limited and time limited, and each is logged as `agentd_console_action` with its name and outcome only. (`internal/console/handlers.go`)
 - Secrets are never rendered. The configuration screen shows the bind DN as set or not set and the bind password only as "file" or "environment variable <NAME>". Tokens, session ids, codes, JWTs, and filters or DNs from bridge traffic do not reach any page. The base DN is shown, because the console is authenticated and local and the administrator configured it and needs to see it. The support bundle, which leaves the host, still replaces it with a marker. (`internal/bridge/query.go`, `internal/console/templates/config.html`)
 - The directory tools call `bridge.Server.Query` and `Lookup`, which run the same validation as `POST /v1/search` (base DN confinement, attribute allow-list, filter walk, caps). They read one page and never open a cursor. A looked-up value is escaped per RFC 4515 and never concatenated raw. Results and inputs are shown only in the response and never logged. There is no password test. (`internal/bridge/query.go`, `internal/bridge/search.go`)
-- The look comes from a third-party stylesheet, the VerifyX design system's prebuilt standalone sheet (MIT, see `THIRD_PARTY_NOTICES`), embedded in the binary and served from `/static/` with the console's own sheet. Both are fixed files compiled in, not fetched or read from disk; a test asserts that neither contains `url(`, `@import` or `expression(`, so the CSP above is unchanged and no page loads anything from outside the console. Pages carry no `style` attribute, no `<style>` or `<script>` element and no inline event handler (tested on every rendered page). Charts are inline SVG built on the server from numbers; their labels go through `html/template` like any other text. (`internal/console/static/`, `internal/console/charts.go`, `internal/console/pages_test.go`)
+- The look comes from a third-party stylesheet, the Sigilen design system's prebuilt standalone sheet (MIT, see `THIRD_PARTY_NOTICES`), embedded in the binary and served from `/static/` with the console's own sheet. Both are fixed files compiled in, not fetched or read from disk; a test asserts that neither contains `url(`, `@import` or `expression(`, so the CSP above is unchanged and no page loads anything from outside the console. Pages carry no `style` attribute, no `<style>` or `<script>` element and no inline event handler (tested on every rendered page). Charts are inline SVG built on the server from numbers; their labels go through `html/template` like any other text. (`internal/console/static/`, `internal/console/charts.go`, `internal/console/pages_test.go`)
 - The new read-only data are counts, durations, times and public identifiers from the status registry: credential-check results by code, median, 95th-percentile and longest check time over a fixed window, checks in progress, the number of users paused by the failure throttle (never who), heartbeat round trips, the transport's backoff, the directory type and naming-context count, the service account's last bind result, the request-signing key ids (public), and the fields of the last health report (without the transport's version tag). The instrumentation is fixed-size and holds no identity (T9's report is unchanged: none of it is sent). The lookup tool shows the filter it built from the operator's own input, in the response only. (`internal/status/metrics.go`, `internal/console/pages.go`, `internal/console/directory.go`)
 
 ### Gaps
@@ -192,7 +192,7 @@ The console runs in the same process as the directory service account and the tr
 - `internal/console/pages_test.go` covers every page needing a session, every page well formed with data, no script, inline handler, inline style or external reference on any rendered page, self-contained stylesheets, escaped chart labels, the transport version tag never rendered, and the bridge pages off without a bridge.
 - `internal/console/command_test.go` covers the shell quoting of the sign-in command, the state path absent from the sign-in page and present on the Support screen, and an escaped hostile program path.
 - `internal/status/metrics_test.go` covers the fixed-size instrumentation, percentiles on known inputs, and the absence of identities.
-- `cmd/verifyx-agentd/console_cmd_test.go`
+- `cmd/sigilen-agentd/console_cmd_test.go`
 - `internal/bridge/query_test.go`
 ## T9. The heartbeat health report leaks data or is trusted for access
 
@@ -210,7 +210,7 @@ The agent tells the control plane how it is doing every 30 seconds. A careless r
 ### Gaps
 
 - The report is not signed beyond the agent credential that authenticates the heartbeat. An attacker holding that credential can send any health they like. That is acceptable only because the report grants nothing.
-- The heartbeat also carries the bridge's public keys (`bridge_keys`, `bridge_response_keys`; not part of the health report). Those are trusted for what they are: the keys VerifyX encrypts passwords to and verifies bridge responses with (T11). The bridge's answers themselves no longer rest on the transport credential alone: they are signed with the response key (T1).
+- The heartbeat also carries the bridge's public keys (`bridge_keys`, `bridge_response_keys`; not part of the health report). Those are trusted for what they are: the keys Sigilen encrypts passwords to and verifies bridge responses with (T11). The bridge's answers themselves no longer rest on the transport credential alone: they are signed with the response key (T1).
 
 ### Tests
 
@@ -220,7 +220,7 @@ The agent tells the control plane how it is doing every 30 seconds. A careless r
 
 **Severity:** critical · **Status:** partial
 
-Delegated sign-in (`POST /v1/verify-credentials`) carries the user's real directory password. Who sees it, by design: the VerifyX login page and the tenant Worker see it in clear (the user types it there). The tunnel, the connector network between the Worker and the connector transport, the transport itself, and anything on the customer host that can read the transport's traffic or the loopback hop must not. The agent sees it briefly in memory. The directory receives it inside TLS, as every LDAP simple bind does.
+Delegated sign-in (`POST /v1/verify-credentials`) carries the user's real directory password. Who sees it, by design: the Sigilen login page and the tenant Worker see it in clear (the user types it there). The tunnel, the connector network between the Worker and the connector transport, the transport itself, and anything on the customer host that can read the transport's traffic or the loopback hop must not. The agent sees it briefly in memory. The directory receives it inside TLS, as every LDAP simple bind does.
 
 ### Controls
 
@@ -229,13 +229,13 @@ Delegated sign-in (`POST /v1/verify-credentials`) carries the user's real direct
 - The plaintext is decrypted into a byte slice, used for the bind, and overwritten when the check returns. The user bind uses its own TLS connection, closed immediately. (`internal/bridge/verify.go`, `internal/bridge/ldapconn/verify.go`)
 - An empty password is refused before any LDAP traffic (it would be an RFC 4513 unauthenticated bind, which many servers accept). The bind DN is always the one the service account found; the caller never supplies a DN. (`internal/bridge/verify.go`, `internal/bridge/ldapconn/verify.go`)
 - The login, DN, password, ciphertext and returned attributes are never logged. One event per check carries the result code, duration, whether a user was found, and the directory kind; the event ring stores only those fields. (`internal/bridge/verify.go`, `internal/status/events.go`)
-- A failed check of a found account returns `account_ref`, an HMAC-SHA256 of the account's objectGUID or entryUUID under a random per-agent key (`bridge-account-ref.key`, stored like `bridge-hpke.key`), so VerifyX can count failures per account rather than per typed spelling. It is opaque without the key, never logged, and never returned for `ok`, `not_found` or `ambiguous`; its presence tells the Worker nothing the result code does not already (the Worker must still not reveal account existence to the user). (`internal/bridge/accountref`, `internal/bridge/verify.go`)
-- The console has no form that takes a user's password. The local test is `directory verify` on the command line, which states that it performs a real bind. (`internal/console`, `cmd/verifyx-agentd/bridge_cmd.go`)
+- A failed check of a found account returns `account_ref`, an HMAC-SHA256 of the account's objectGUID or entryUUID under a random per-agent key (`bridge-account-ref.key`, stored like `bridge-hpke.key`), so Sigilen can count failures per account rather than per typed spelling. It is opaque without the key, never logged, and never returned for `ok`, `not_found` or `ambiguous`; its presence tells the Worker nothing the result code does not already (the Worker must still not reveal account existence to the user). (`internal/bridge/accountref`, `internal/bridge/verify.go`)
+- The console has no form that takes a user's password. The local test is `directory verify` on the command line, which states that it performs a real bind. (`internal/console`, `cmd/sigilen-agentd/bridge_cmd.go`)
 
 ### Gaps
 
 - Memory is cleared on a best-effort basis only. Go may copy a slice when it grows, the garbage collector does not zero freed memory, and go-ldap's simple bind takes the password as a Go string (an immutable copy that cannot be overwritten and lives until it is collected). A core dump, swap or a debugger on the agent host can see it. Protecting the host is the customer's job; the agent runs as a non-root user.
-- The Worker and the VerifyX login page see the password in clear by design; this control protects only the path from the Worker to the agent.
+- The Worker and the Sigilen login page see the password in clear by design; this control protects only the path from the Worker to the agent.
 - The key is not in a hardware or OS key store. Anyone who can read the agent's state directory can decrypt captured ciphertexts made for a key that is still current or in its grace period (each also needs its unused request token, see T12).
 
 ### Tests
@@ -252,14 +252,14 @@ If an attacker could make the Worker encrypt to a key the attacker holds, they w
 
 ### Controls
 
-- The public key reaches VerifyX only in the agent's heartbeat, on the agent's own HTTPS connection to the control plane, authenticated by the agent credential, as `bridge_keys` (at most two entries: the current key and, during its grace period, the previous one). The bridge has no route that serves its key. (`internal/heartbeat/heartbeat.go`, `cmd/verifyx-agentd/main.go`)
+- The public key reaches Sigilen only in the agent's heartbeat, on the agent's own HTTPS connection to the control plane, authenticated by the agent credential, as `bridge_keys` (at most two entries: the current key and, during its grace period, the previous one). The bridge has no route that serves its key. (`internal/heartbeat/heartbeat.go`, `cmd/sigilen-agentd/main.go`)
 - The key id is the SHA-256 of the raw public key, so a kid cannot be paired with a different key without detection. (`internal/bridge/credkey/credkey.go`)
 - The response-signing public key travels the same way, as `bridge_response_keys` (at most two entries; a rotated-out key is published with `not_after`. The bridge signs only with a key the control plane confirmed in a heartbeat answer (`bridge_response_keys`: `stored` or `unchanged`): after a rotation the old key keeps signing until the new kid is confirmed, so the Worker does not meet a kid it cannot know; only with no confirmed key at all (first start, before the first answer after a restart) does it sign with an unconfirmed current key, and the Worker re-fetches the keys on an unknown kid). Its kid is the RFC 7638 thumbprint of the key. (`internal/heartbeat/heartbeat.go`, `internal/bridge/respkey`)
 
 ### Gaps
 
 - Anyone holding the agent credential can publish a key of their choosing. The control-plane side (storing and serving `bridge_keys`) is not built yet; it must accept keys only from the heartbeat of the connector they belong to.
-- Automatic rotation is not built; rotation is `verifyx-agentd bridge key rotate`.
+- Automatic rotation is not built; rotation is `sigilen-agentd bridge key rotate`.
 
 ### Tests
 
@@ -288,7 +288,7 @@ A ciphertext copied off the wire, from a log or from a crash report could be res
 
 **Severity:** high · **Status:** partial
 
-Every wrong password the bridge sends counts toward the directory's lockout policy, so a password-guessing run through VerifyX could lock real users out. Different answers or timings for unknown and known users would also let an attacker list valid accounts.
+Every wrong password the bridge sends counts toward the directory's lockout policy, so a password-guessing run through Sigilen could lock real users out. Different answers or timings for unknown and known users would also let an attacker list valid accounts.
 
 ### Controls
 
@@ -339,7 +339,7 @@ The state file holds the transport credential and the agent credential, `bridge-
 
 **Severity:** high · **Status:** partial
 
-The route allow-list says which upstreams on the customer network VerifyX may reach through this connector. While the transport dials each upstream itself, nothing on the customer host checks a request against that list: a control-plane bug, a mis-registered route or a compromised tunnel configuration could point traffic at any host the agent's machine can reach (another internal service, a cloud metadata address, the agent's own status listener or console). Once VerifyX sends requests through the route proxy, the proxy must forward only to listed upstreams. It must also refuse everything when the list cannot be trusted, and must not let a caller choose where it dials.
+The route allow-list says which upstreams on the customer network Sigilen may reach through this connector. While the transport dials each upstream itself, nothing on the customer host checks a request against that list: a control-plane bug, a mis-registered route or a compromised tunnel configuration could point traffic at any host the agent's machine can reach (another internal service, a cloud metadata address, the agent's own status listener or console). Once Sigilen sends requests through the route proxy, the proxy must forward only to listed upstreams. It must also refuse everything when the list cannot be trusted, and must not let a caller choose where it dials.
 
 ### Controls
 
@@ -353,7 +353,7 @@ The route allow-list says which upstreams on the customer network VerifyX may re
 
 ### Gaps
 
-- Not effective until VerifyX registers the proxy's address as each route's target and sets the Host header to the route's upstream. Until then, and on installs without `--route-proxy-listen`, the transport still dials upstreams directly.
+- Not effective until Sigilen registers the proxy's address as each route's target and sets the Host header to the route's upstream. Until then, and on installs without `--route-proxy-listen`, the transport still dials upstreams directly.
 - The route's `allow.methods` and `allow.paths` are not enforced here. Only scheme, host and port are checked.
 - Any local process can send requests to the proxy. It reaches only listed upstreams, which that process could reach directly anyway.
 - Host names are resolved by the host's resolver at dial time, so whoever controls the customer's DNS for a listed name controls where it dials.
@@ -364,4 +364,4 @@ The route allow-list says which upstreams on the customer network VerifyX may re
 
 - `internal/routeproxy/routeproxy_test.go`: a listed route is forwarded (plain and verified TLS; an untrusted certificate gives 502); a `first_party` route is matched like any other; an unlisted host, a wrong port, a wrong or unknown scheme, CONNECT and upgrades are refused with 403; a missing, stale (clock and file age) or unreadable list refuses everything; Host spoofs and malformed authorities are refused, and an absolute-form request line wins over the Host header; a route back to the proxy is refused; unusable upstreams are never matched; the dial is pinned; hop-by-hop and `Proxy-*` headers are stripped both ways; a redirect is not followed; non-loopback listen addresses are refused; logs hold no Authorization value, cookie, path, query or caller Host; refusal logs are rate limited.
 - `internal/allowlist/freshness_test.go`: the sync time moves only on a confirmed list; it survives a 5xx; after a restart it is the file time; a future file time and a list emptied to deny all count as never confirmed.
-- `internal/status/status_test.go`, `internal/healthreport/healthreport_test.go`, `internal/console/pages_test.go`, `cmd/verifyx-agentd/status_cmd_test.go`, `cmd/verifyx-agentd/routeproxy_cmd_test.go`.
+- `internal/status/status_test.go`, `internal/healthreport/healthreport_test.go`, `internal/console/pages_test.go`, `cmd/sigilen-agentd/status_cmd_test.go`, `cmd/sigilen-agentd/routeproxy_cmd_test.go`.

@@ -9,7 +9,7 @@ import (
 // Fixture names. Every value is fake.
 const (
 	BaseDN      = "DC=corp,DC=example"
-	ServiceDN   = "CN=svc-verifyx,OU=Service,DC=corp,DC=example"
+	ServiceDN   = "CN=svc-sigilen,OU=Service,DC=corp,DC=example"
 	ServicePass = "Svc-Fake-Pass-1"
 	AdaDN       = "CN=Ada Lovelace,OU=People,DC=corp,DC=example"
 	AdaPass     = "Correct-Horse-Battery-1"
@@ -159,7 +159,7 @@ func (s *Server) ADFixture(manyGroups int) {
 		{DN: PSODN, Attrs: map[string][][]byte{"objectClass": b("top", "msDS-PasswordSettings"), "cn": b("fgpp"),
 			"msDS-LockoutThreshold": b("4"), "msDS-LockoutDuration": b("-3000000000")}},
 	}
-	svc := &Entry{DN: ServiceDN, Password: ServicePass, Attrs: map[string][][]byte{"objectClass": b("user"), "cn": b("svc-verifyx")}}
+	svc := &Entry{DN: ServiceDN, Password: ServicePass, Attrs: map[string][][]byte{"objectClass": b("user"), "cn": b("svc-sigilen")}}
 	ada := user(AdaDN, "ada", 0xa1, 1105)
 	ada.Password = AdaPass
 	ada.Attrs["givenName"] = b("Ada")

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // NotIncluded is the manifest's statement of what the archive never holds.
@@ -68,7 +68,7 @@ type Archive struct {
 // Summary returns the run's summary. Findings are the neutral texts
 // (no connector network host names), as in the terminal.
 func (r *Result) Summary() Summary {
-	s := Summary{Tool: "verifyx-agentd diag", Version: r.version, Started: r.Started, Finished: r.Finished,
+	s := Summary{Tool: "sigilen-agentd diag", Version: r.version, Started: r.Started, Finished: r.Finished,
 		DurationMS: r.Finished.Sub(r.Started).Milliseconds(), Enrolled: r.Enrolled, AgentRunning: r.AgentRunning,
 		LikelyCause: r.Cause, TracerouteHint: r.TracerouteHint, Steps: []Step{}}
 	s.OK, s.Warnings, s.Failed, s.Skipped = r.Counts()
@@ -105,7 +105,7 @@ func StepLine(r doctor.Report) string {
 func (r *Result) SummaryText() string {
 	var b strings.Builder
 	ok, warn, fail, skipped := r.Counts()
-	fmt.Fprintf(&b, "verifyx-agentd diag %s\n", r.version)
+	fmt.Fprintf(&b, "sigilen-agentd diag %s\n", r.version)
 	fmt.Fprintf(&b, "started %s, took %s\n\n", r.Started.Format(time.RFC3339), r.Finished.Sub(r.Started).Round(time.Second))
 	for _, s := range r.Steps {
 		b.WriteString(StepLine(s))
@@ -143,7 +143,7 @@ func (r *Result) Archive() []bundle.Entry {
 		Files       []file            `json:"files"`
 		Verbose     []string          `json:"files_with_network_host_names"`
 		NotIncluded []string          `json:"not_included"`
-	}{Tool: "verifyx-agentd diag", Version: r.version, Started: r.Started, Finished: r.Finished, Flags: r.flags,
+	}{Tool: "sigilen-agentd diag", Version: r.version, Started: r.Started, Finished: r.Finished, Flags: r.flags,
 		Verbose: VerboseFiles, NotIncluded: NotIncluded}
 	if m.Flags == nil {
 		m.Flags = map[string]string{}

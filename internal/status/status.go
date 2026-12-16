@@ -7,7 +7,7 @@
 // The package imports only the standard library. Components do not import
 // it: each declares the small reporter interface it needs (for example
 // heartbeat.Reporter, supervisor.Reporter, bridge.Reporter) with primitive
-// arguments, and *Registry satisfies all of them. cmd/verifyx-agentd is the
+// arguments, and *Registry satisfies all of them. cmd/sigilen-agentd is the
 // only place that wires them together.
 //
 // # Snapshot (JSON, stable snake_case names)

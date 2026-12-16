@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
 )
 
 type fakeReporter struct {
@@ -143,8 +143,8 @@ func TestLoadConfigWithoutSecretsNeverReadsThePassword(t *testing.T) {
 	m := baseConfig(t)
 	l := ldapSection(m)
 	delete(l, "bind_password_file")
-	l["bind_password_env"] = "VERIFYX_TEST_BIND_PW"
-	t.Setenv("VERIFYX_TEST_BIND_PW", "env-secret")
+	l["bind_password_env"] = "SIGILEN_TEST_BIND_PW"
+	t.Setenv("SIGILEN_TEST_BIND_PW", "env-secret")
 	path := writeJSONFile(t, m)
 
 	cfg, err := LoadConfigWithoutSecrets(path)
@@ -154,7 +154,7 @@ func TestLoadConfigWithoutSecretsNeverReadsThePassword(t *testing.T) {
 	if cfg.LDAP.bindPassword != "" {
 		t.Fatal("password loaded")
 	}
-	if v, ok := os.LookupEnv("VERIFYX_TEST_BIND_PW"); !ok || v != "env-secret" {
+	if v, ok := os.LookupEnv("SIGILEN_TEST_BIND_PW"); !ok || v != "env-secret" {
 		t.Fatal("the password variable was read and cleared")
 	}
 	if _, err := ldapconn.New(cfg.DirectoryConfig(nil)); err == nil {

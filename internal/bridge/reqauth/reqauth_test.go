@@ -204,7 +204,7 @@ func TestVerifyRejections(t *testing.T) {
 		{name: "wrong typ", mutate: func(_ map[string]any, o *tokenOpts) { o.typ = "JWT" }, want: "bad_typ"},
 		{name: "bad signature", mutate: func(_ map[string]any, o *tokenOpts) { o.signKey = other }, want: "bad_signature"},
 		{name: "wrong iss", mutate: func(c map[string]any, _ *tokenOpts) { c["iss"] = "https://evil.example" }, want: "bad_iss"},
-		{name: "wrong aud", mutate: func(c map[string]any, _ *tokenOpts) { c["aud"] = "urn:verifyx:connector:other" }, want: "bad_aud"},
+		{name: "wrong aud", mutate: func(c map[string]any, _ *tokenOpts) { c["aud"] = "urn:sigilen:connector:other" }, want: "bad_aud"},
 		{name: "expired", mutate: func(c map[string]any, _ *tokenOpts) {
 			c["iat"] = f.now.Add(-200 * time.Second).Unix()
 			c["exp"] = f.now.Add(-100 * time.Second).Unix()
@@ -251,7 +251,7 @@ func TestVerifyRejections(t *testing.T) {
 func TestVerifyRejectsAlgNone(t *testing.T) {
 	f := newFixture(t)
 	v := f.verifier()
-	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"verifyx-bridge+jwt","kid":"k1"}`))
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"sigilen-bridge+jwt","kid":"k1"}`))
 	payload, _ := json.Marshal(f.claims("GET", "/v1/health", ""))
 	tok := hdr + "." + base64.RawURLEncoding.EncodeToString(payload) + "."
 	_, err := v.Verify(context.Background(), request("GET", "/v1/health", "", tok))

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const workedVectorRef = "Ba2bK7s6zE_SmmQTUMlrSLtRZatMscwsmuO8do0VSfY"
+const workedVectorRef = "wh3nZhM_I1o-pXmcjFoijDgHCbRtaV4_IFAq8g30PTA"
 
 func vectorKey(t *testing.T) *Key {
 	t.Helper()

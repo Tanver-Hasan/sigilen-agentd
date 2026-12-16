@@ -18,7 +18,7 @@ import (
 // Job Object on Windows).
 func TestChildDiesWithKilledAgent(t *testing.T) {
 	agent := exec.Command(os.Args[0], "-test.run=^$")
-	agent.Env = append(os.Environ(), "VERIFYX_ORPHAN_ROLE=agent")
+	agent.Env = append(os.Environ(), "SIGILEN_ORPHAN_ROLE=agent")
 	out, err := agent.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
