@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 func (s *Server) handleCSS(w http.ResponseWriter, r *http.Request, _ *session) {
@@ -174,12 +174,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, _ *session)
 	case "locked":
 		s.action("login", "locked")
 		s.renderLogin(w, http.StatusTooManyRequests, loginView{Bad: true,
-			Message: "Too many wrong codes. Sign-in is paused for a minute; then get the current code with \"verifyx-agentd console url\"."})
+			Message: "Too many wrong codes. Sign-in is paused for a minute; then get the current code with \"sigilen-agentd console url\"."})
 		return
 	case "invalid":
 		s.action("login", "denied")
 		s.renderLogin(w, http.StatusUnauthorized, loginView{Bad: true,
-			Message: "That code is not valid. Each code works once. Run \"verifyx-agentd console url\" for the current code."})
+			Message: "That code is not valid. Each code works once. Run \"sigilen-agentd console url\" for the current code."})
 		return
 	}
 	s.action("login", "ok")
@@ -278,7 +278,7 @@ func (s *Server) handleChecksRun(w http.ResponseWriter, r *http.Request, sess *s
 	seeOther(w, r, "/checks", nil)
 }
 
-// ---- synced from VerifyX -----------------------------------------------------
+// ---- synced from Sigilen -----------------------------------------------------
 
 type routeRow struct {
 	Name     string
@@ -323,7 +323,7 @@ var failClosedWords = map[string]string{
 }
 
 func (s *Server) handleRoutesPage(w http.ResponseWriter, r *http.Request, sess *session) {
-	p := s.basePage(sess, "Synced from VerifyX", "routes")
+	p := s.basePage(sess, "Synced from Sigilen", "routes")
 	if m := r.URL.Query().Get("m"); m != "" {
 		n, ok := syncNotices[m]
 		if !ok {
@@ -420,17 +420,17 @@ func reportFields(h heartbeatHealth) []reportField {
 // places says, for each group of settings, where it is defined.
 func places(bridgeOn bool) []placeRow {
 	rows := []placeRow{
-		{"Routes this connector may reach (upstreams, methods, paths, grant scopes)", "VerifyX", "Edited in the VerifyX console; this agent pulls the list every 30 seconds (Sync now above)."},
-		{"Which sign-in names use this directory, and who may use it", "VerifyX", "The tenant's connection settings in the VerifyX console."},
-		{"The connector's identity (connector id, credential)", "This agent", "The state file, written once by \"verifyx-agentd enroll\"."},
+		{"Routes this connector may reach (upstreams, methods, paths, grant scopes)", "Sigilen", "Edited in the Sigilen console; this agent pulls the list every 30 seconds (Sync now above)."},
+		{"Which sign-in names use this directory, and who may use it", "Sigilen", "The tenant's connection settings in the Sigilen console."},
+		{"The connector's identity (connector id, credential)", "This agent", "The state file, written once by \"sigilen-agentd enroll\"."},
 	}
 	if bridgeOn {
 		rows = append(rows,
 			placeRow{"Directory server, TLS, base DN", "Bridge config file on this host", "ldap.url, ldap.start_tls, ldap.server_name, ldap.ca_file, ldap.base_dn."},
-			placeRow{"Service account", "Bridge config file on this host", "ldap.bind_dn and the bind password file or variable; never sent to VerifyX."},
-			placeRow{"Attributes VerifyX may read and search", "Bridge config file on this host", "ldap.allowed_attributes, login_attributes, default_attributes."},
+			placeRow{"Service account", "Bridge config file on this host", "ldap.bind_dn and the bind password file or variable; never sent to Sigilen."},
+			placeRow{"Attributes Sigilen may read and search", "Bridge config file on this host", "ldap.allowed_attributes, login_attributes, default_attributes."},
 			placeRow{"Sign-in limits", "Bridge config file on this host", "auth.max_failures, failure_window, cooldown, max_concurrent, rate_per_minute; capped by the directory's lockout policy."},
-			placeRow{"Password-encryption key", "This agent", "bridge-hpke.key beside the state file; rotated with \"verifyx-agentd bridge key rotate\"; only the public key goes to VerifyX."},
+			placeRow{"Password-encryption key", "This agent", "bridge-hpke.key beside the state file; rotated with \"sigilen-agentd bridge key rotate\"; only the public key goes to Sigilen."},
 		)
 	} else {
 		rows = append(rows, placeRow{"Directory bridge (directory server, service account, attributes, limits)", "Bridge config file on this host", "Off: start the agent with --bridge-config to enable it."})
@@ -637,7 +637,7 @@ func (s *Server) handleBundlePage(w http.ResponseWriter, r *http.Request, sess *
 	case "limited":
 		p.Notice, p.NoticeBad = "A bundle was built less than 30 seconds ago. Wait a moment and try again.", true
 	case "failed":
-		p.Notice, p.NoticeBad = "The bundle could not be built. Run \"verifyx-agentd bundle\" on the host and read its error.", true
+		p.Notice, p.NoticeBad = "The bundle could not be built. Run \"sigilen-agentd bundle\" on the host and read its error.", true
 	default:
 		s.renderMessage(w, r, sess, http.StatusBadRequest, "Unknown parameter", "Open the support page without parameters.")
 		return
@@ -661,7 +661,7 @@ func (s *Server) handleBundleDownload(w http.ResponseWriter, r *http.Request, _ 
 		return
 	}
 	s.action("bundle_download", "ok")
-	name := "verifyx-agentd-support-" + s.now().UTC().Format("20060102T150405Z") + ".zip"
+	name := "sigilen-agentd-support-" + s.now().UTC().Format("20060102T150405Z") + ".zip"
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))

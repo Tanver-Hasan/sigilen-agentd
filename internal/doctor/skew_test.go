@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 func TestDoctorShowsTheRunningAgentsSkew(t *testing.T) {

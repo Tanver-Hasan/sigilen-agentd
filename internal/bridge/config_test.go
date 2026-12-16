@@ -25,11 +25,11 @@ func baseConfig(t *testing.T) map[string]any {
 	dir := t.TempDir()
 	pw := writeFile(t, dir, "bind.pw", "hunter2\n")
 	return map[string]any{
-		"issuer":       "https://acme.verifyx.tanver.xyz",
+		"issuer":       "https://acme.sigilen.com",
 		"connector_id": "conn_abc",
 		"ldap": map[string]any{
 			"url":                "ldaps://dc1.corp.example:636",
-			"bind_dn":            "CN=svc-verifyx,OU=Service,DC=corp,DC=example",
+			"bind_dn":            "CN=svc-sigilen,OU=Service,DC=corp,DC=example",
 			"bind_password_file": pw,
 			"base_dn":            "DC=corp,DC=example",
 		},
@@ -76,8 +76,8 @@ func TestConfigEnvPasswordIsRemovedFromEnvironment(t *testing.T) {
 	m := baseConfig(t)
 	l := ldapSection(m)
 	delete(l, "bind_password_file")
-	l["bind_password_env"] = "VERIFYX_TEST_BIND_PW_UNSET"
-	t.Setenv("VERIFYX_TEST_BIND_PW_UNSET", "s3cret")
+	l["bind_password_env"] = "SIGILEN_TEST_BIND_PW_UNSET"
+	t.Setenv("SIGILEN_TEST_BIND_PW_UNSET", "s3cret")
 	cfg, err := parse(t, m)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestConfigEnvPasswordIsRemovedFromEnvironment(t *testing.T) {
 	if cfg.LDAP.bindPassword != "s3cret" {
 		t.Fatal("password not loaded")
 	}
-	if _, ok := os.LookupEnv("VERIFYX_TEST_BIND_PW_UNSET"); ok {
+	if _, ok := os.LookupEnv("SIGILEN_TEST_BIND_PW_UNSET"); ok {
 		t.Fatal("bind password is still in the process environment after load")
 	}
 	for _, kv := range os.Environ() {
@@ -102,8 +102,8 @@ func TestConfigStartTLSAndEnvPassword(t *testing.T) {
 	l["start_tls"] = true
 	l["server_name"] = "dc1.corp.internal"
 	delete(l, "bind_password_file")
-	l["bind_password_env"] = "VERIFYX_TEST_BIND_PW"
-	t.Setenv("VERIFYX_TEST_BIND_PW", "pw")
+	l["bind_password_env"] = "SIGILEN_TEST_BIND_PW"
+	t.Setenv("SIGILEN_TEST_BIND_PW", "pw")
 	cfg, err := parse(t, m)
 	if err != nil {
 		t.Fatal(err)
@@ -128,15 +128,15 @@ func TestConfigRejections(t *testing.T) {
 		{"empty bind password env", func(t *testing.T, m map[string]any) {
 			l := ldapSection(m)
 			delete(l, "bind_password_file")
-			l["bind_password_env"] = "VERIFYX_TEST_EMPTY_PW"
-			t.Setenv("VERIFYX_TEST_EMPTY_PW", "")
+			l["bind_password_env"] = "SIGILEN_TEST_EMPTY_PW"
+			t.Setenv("SIGILEN_TEST_EMPTY_PW", "")
 		}, "password is empty"},
 		{"inline password field", func(_ *testing.T, m map[string]any) { ldapSection(m)["bind_password"] = "x" }, "unknown field"},
 		{"both password sources", func(_ *testing.T, m map[string]any) { ldapSection(m)["bind_password_env"] = "X" }, "exactly one"},
 		{"non-loopback listen", func(_ *testing.T, m map[string]any) { m["listen"] = "0.0.0.0:7391" }, "loopback"},
 		{"all-interfaces listen", func(_ *testing.T, m map[string]any) { m["listen"] = ":7391" }, "loopback"},
 		{"lan listen", func(_ *testing.T, m map[string]any) { m["listen"] = "10.0.0.5:7391" }, "loopback"},
-		{"http issuer", func(_ *testing.T, m map[string]any) { m["issuer"] = "http://acme.verifyx.tanver.xyz" }, "https"},
+		{"http issuer", func(_ *testing.T, m map[string]any) { m["issuer"] = "http://acme.sigilen.com" }, "https"},
 		{"missing issuer", func(_ *testing.T, m map[string]any) { delete(m, "issuer") }, "issuer"},
 		{"unknown top-level field", func(_ *testing.T, m map[string]any) { m["insecure_skip_verify"] = true }, "unknown field"},
 		{"unknown ldap field", func(_ *testing.T, m map[string]any) { ldapSection(m)["insecure_skip_verify"] = true }, "unknown field"},

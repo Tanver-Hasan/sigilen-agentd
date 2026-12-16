@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 // Exit codes of the status command.
@@ -77,7 +77,7 @@ func fetchSnapshot(stateDir string) (*status.Snapshot, error) {
 func unreachableMessage(err error, stateDir string) string {
 	if errors.Is(err, statusapi.ErrNotRunning) {
 		return fmt.Sprintf("no running agent found: %v.\n"+
-			"Start it with \"verifyx-agentd run\" (the status listener is on by default), "+
+			"Start it with \"sigilen-agentd run\" (the status listener is on by default), "+
 			"and run status as an account that can read %s.", err, stateDir)
 	}
 	return "cannot read the agent's status: " + err.Error()
@@ -162,7 +162,7 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 	hb += ", health report " + cp.HealthReport
 	switch cp.AgentVersion.State {
 	case status.AgentVersionUnsupported:
-		hb += ", agent version unsupported (minimum " + cp.AgentVersion.Minimum + "): upgrade verifyx-agentd"
+		hb += ", agent version unsupported (minimum " + cp.AgentVersion.Minimum + "): upgrade sigilen-agentd"
 	case status.AgentVersionUpdateAvailable:
 		hb += ", update available (" + cp.AgentVersion.Latest + ")"
 	}
@@ -321,10 +321,10 @@ func word(ok bool) string {
 // cmdBundle writes the redacted support bundle.
 func cmdBundle(args []string) error {
 	fs := flag.NewFlagSet("bundle", flag.ContinueOnError)
-	output := fs.String("output", "", "zip file to write (default verifyx-agentd-support-<UTC time>.zip)")
+	output := fs.String("output", "", "zip file to write (default sigilen-agentd-support-<UTC time>.zip)")
 	force := fs.Bool("force", false, "overwrite an existing file")
 	statePath := fs.String("state", "", "state file path (only its connector id and control plane URL are read)")
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file to include (redacted)")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file to include (redacted)")
 	resolveTransport := transportFlags(fs, "connector transport binary whose version to record (default: as run finds it)")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
@@ -337,7 +337,7 @@ func cmdBundle(args []string) error {
 	out := *output
 	tb := resolveTransport()
 	if out == "" {
-		out = "verifyx-agentd-support-" + time.Now().UTC().Format("20060102T150405Z") + ".zip"
+		out = "sigilen-agentd-support-" + time.Now().UTC().Format("20060102T150405Z") + ".zip"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

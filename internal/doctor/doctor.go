@@ -22,16 +22,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/accountref"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // edge is one connector network endpoint. Check names and the default text
@@ -279,7 +279,7 @@ func transportBinary(path, source string) (supervisor.Binary, string) {
 	case supervisor.SourceEnvironment:
 		return b, "from " + supervisor.EnvTransport
 	case supervisor.SourceBundled:
-		return b, "bundled beside verifyx-agentd"
+		return b, "bundled beside sigilen-agentd"
 	case supervisor.SourceLegacy:
 		return b, "from a deprecated setting"
 	default:
@@ -295,7 +295,7 @@ func checkTransport(ctx context.Context, path, source string) Report {
 	b, where := transportBinary(path, source)
 	v, err := supervisor.Version(ctx, b.Path)
 	if err != nil {
-		summary := "the connector transport (verifyx-transport) was not found beside verifyx-agentd or on PATH"
+		summary := "the connector transport (sigilen-transport) was not found beside sigilen-agentd or on PATH"
 		if b.Source != supervisor.SourceFallback && b.Source != supervisor.SourcePath {
 			summary = "the connector transport " + where + " is not runnable"
 		}
@@ -305,7 +305,7 @@ func checkTransport(ctx context.Context, path, source string) Report {
 			detail += "; path " + b.Path
 		}
 		return Report{Name: name, Status: StatusFail, Detail: detail, Summary: summary,
-			Hint: "reinstall verifyx-agentd from its release archive, which ships verifyx-transport beside it, or pass --transport / " + supervisor.EnvTransport}
+			Hint: "reinstall sigilen-agentd from its release archive, which ships sigilen-transport beside it, or pass --transport / " + supervisor.EnvTransport}
 	}
 	summary := "version " + v + " (" + where + ")"
 	// The PATH fallback is the upstream binary name (source builds only):
@@ -319,7 +319,7 @@ func checkTransport(ctx context.Context, path, source string) Report {
 		r.Status = StatusFail
 		r.Summary += "; the connector network requires " + MinTransportVersion + " or later"
 		r.Detail = r.Summary + pathNote
-		r.Hint = "install the current verifyx-agentd release archive, which ships a supported transport"
+		r.Hint = "install the current sigilen-agentd release archive, which ships a supported transport"
 	}
 	return r
 }
@@ -548,7 +548,7 @@ func bridgeChecks(ctx context.Context, opts Options) []Report {
 		}
 		if err != nil {
 			return Report{Name: nameConfig, Status: StatusFail, Detail: err.Error(),
-				Hint: "fix the bridge config file named by --bridge-config / VERIFYX_BRIDGE_CONFIG"}
+				Hint: "fix the bridge config file named by --bridge-config / SIGILEN_BRIDGE_CONFIG"}
 		}
 		if opts.ConnectorID != "" && cfg.ConnectorID != opts.ConnectorID {
 			return Report{Name: nameConfig, Status: StatusFail, Detail: "connector_id does not match the enrolled connector",
@@ -740,10 +740,10 @@ func hpkeKeyCheck(opts Options, cfg *bridge.Config) Report {
 		switch {
 		case err != nil:
 			return Report{Name: name, Status: StatusFail, Detail: err.Error(),
-				Hint: "the bridge refuses this key: make " + credkey.FileName + " owner-only (see file_access), then rotate it with \"verifyx-agentd bridge key rotate\""}
+				Hint: "the bridge refuses this key: make " + credkey.FileName + " owner-only (see file_access), then rotate it with \"sigilen-agentd bridge key rotate\""}
 		case !exists:
 			return Report{Name: name, Status: StatusWarn, Detail: "no key yet",
-				Hint: "it is created when the agent starts with the bridge, or by \"verifyx-agentd bridge key rotate\""}
+				Hint: "it is created when the agent starts with the bridge, or by \"sigilen-agentd bridge key rotate\""}
 		}
 		return Report{Name: name, Status: StatusOK, Detail: "present and owner-only (not read)"}
 	}
@@ -751,10 +751,10 @@ func hpkeKeyCheck(opts Options, cfg *bridge.Config) Report {
 	switch {
 	case errors.Is(err, credkey.ErrNoKey):
 		return Report{Name: name, Status: StatusWarn, Detail: "no key yet",
-			Hint: "it is created when the agent starts with the bridge, or by \"verifyx-agentd bridge key rotate\""}
+			Hint: "it is created when the agent starts with the bridge, or by \"sigilen-agentd bridge key rotate\""}
 	case err != nil:
 		return Report{Name: name, Status: StatusFail, Detail: err.Error(),
-			Hint: "the bridge cannot open passwords; fix the file or run \"verifyx-agentd bridge key rotate\""}
+			Hint: "the bridge cannot open passwords; fix the file or run \"sigilen-agentd bridge key rotate\""}
 	}
 	k := ring.Current()
 	return Report{Name: name, Status: StatusOK, Detail: fmt.Sprintf("kid %s, created %s (%d days ago)",

@@ -52,14 +52,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // Limits and timeouts.
@@ -251,7 +251,7 @@ func New(ln net.Listener, stateDir string, deps Deps) (*Server, error) {
 		hostOK:      loopback.HostChecker(addr),
 		addr:        addr,
 		tokenPath:   filepath.Join(stateDir, TokenFileName),
-		cookieName:  "verifyx_console_" + port,
+		cookieName:  "sigilen_console_" + port,
 		pages:       pages,
 		sessions:    map[[32]byte]*session{},
 		syncLimit:   newLimiter(1, 10*time.Second),

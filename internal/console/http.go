@@ -72,7 +72,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.hostOK(r.Host) {
 		s.reject(w, http.StatusForbidden, "host", "This address is not allowed",
-			"Open the console at the address printed by \"verifyx-agentd console url\".")
+			"Open the console at the address printed by \"sigilen-agentd console url\".")
 		return
 	}
 	methods, ok := routes[r.URL.Path]
@@ -126,7 +126,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.reject(w, http.StatusForbidden, "session", "Your session has ended",
-				"Sign in again with a new code from \"verifyx-agentd console url\".")
+				"Sign in again with a new code from \"sigilen-agentd console url\".")
 			return
 		}
 		if r.Method != http.MethodGet && !tokenMatches(r.PostForm["csrf"], s.sessionCSRF(sess)) {

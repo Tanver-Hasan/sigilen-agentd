@@ -11,7 +11,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
 )
 
 // directoryInfoTTL is how long the rootDSE facts (directory kind, naming

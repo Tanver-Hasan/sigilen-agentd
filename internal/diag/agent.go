@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/healthreport"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/healthreport"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 // agentClient returns a status-listener client when an agent runs for the
@@ -34,7 +34,7 @@ func agentClient(ctx context.Context, stateDir string) (*statusapi.Client, *stat
 	return c, snap
 }
 
-// healthReport is the health object the agent sends to VerifyX, built from
+// healthReport is the health object the agent sends to Sigilen, built from
 // the snapshot by the one mapping the heartbeat uses. The transport's
 // version tag is left out (its wire name carries the upstream project's
 // name; the version itself is in status.json as transport_version).

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // The console's only assets: its templates and two stylesheets, the design
@@ -123,14 +123,14 @@ type navGroup struct {
 // bridge are left out when it is off.
 func navigation(bridgeOn bool) []navGroup {
 	monitor := []navItem{{"overview", "/", "Overview"}, {"connection", "/connection", "Connection"}}
-	vx := []navItem{{"routes", "/routes", "Synced from VerifyX"}}
+	vx := []navItem{{"routes", "/routes", "Synced from Sigilen"}}
 	if bridgeOn {
 		monitor = append(monitor, navItem{"directory", "/directory", "Directory"}, navItem{"activity", "/activity", "Sign-in activity"})
 		vx = append(vx, navItem{"keys", "/keys", "Keys"})
 	}
 	return []navGroup{
 		{"nav-monitor", "Monitor", monitor},
-		{"nav-verifyx", "VerifyX", vx},
+		{"nav-sigilen", "Sigilen", vx},
 		{"nav-troubleshoot", "Troubleshoot", []navItem{{"checks", "/checks", "Diagnostics"}, {"logs", "/logs", "Events"}, {"bundle", "/bundle", "Support"}}},
 		{"nav-settings", "Settings", []navItem{{"config", "/config", "Configuration"}}},
 	}
@@ -156,13 +156,13 @@ type pageData struct {
 
 // ledes are the one-line descriptions under each page title.
 var ledes = map[string]string{
-	"overview":   "Whether VerifyX can reach your directory through this agent, and where to look when it cannot.",
-	"connection": "The connector transport, the heartbeat to the VerifyX control plane, and the outbound path each one takes.",
+	"overview":   "Whether Sigilen can reach your directory through this agent, and where to look when it cannot.",
+	"connection": "The connector transport, the heartbeat to the Sigilen control plane, and the outbound path each one takes.",
 	"directory":  "The directory server the bridge uses, its certificate, the service account and the lockout policy in force.",
 	"activity":   "Credential checks and request authorisation since the agent started. Counts only: no user is named here.",
-	"routes":     "What this agent received from VerifyX, what it reports back, and which settings live where.",
-	"keys":       "The key VerifyX uses to encrypt passwords for this agent, and the keys VerifyX signs its requests with.",
-	"checks":     "Run the same checks as \"verifyx-agentd doctor\" and read what to do about each result.",
+	"routes":     "What this agent received from Sigilen, what it reports back, and which settings live where.",
+	"keys":       "The key Sigilen uses to encrypt passwords for this agent, and the keys Sigilen signs its requests with.",
+	"checks":     "Run the same checks as \"sigilen-agentd doctor\" and read what to do about each result.",
 	"logs":       "Recent agent events, newest first. Only a fixed set of fields is kept.",
 	"bundle":     "Download a redacted support bundle to attach to a support request, and get this agent's exact sign-in command.",
 	"config":     "The configuration in force on this host. Read-only: change it in the files on the host, then restart the agent.",

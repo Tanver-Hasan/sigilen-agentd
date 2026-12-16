@@ -1,4 +1,4 @@
-// Package respkey signs the directory bridge's responses, so the VerifyX
+// Package respkey signs the directory bridge's responses, so the Sigilen
 // tenant Worker can tell an answer of this agent from one forged or altered
 // on the tunnel path. The format, the payload and the worked vector are the
 // contract in package bridge's documentation ("Response signatures"); this
@@ -54,17 +54,17 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // FileName is the key file's name in the agent's state directory.
 const FileName = "bridge-response.key"
 
 // Header is the HTTP response header that carries the signature.
-const Header = "VerifyX-Bridge-Signature"
+const Header = "Sigilen-Bridge-Signature"
 
 // Type is the JWS protected header's typ.
-const Type = "verifyx-bridge-response+jws"
+const Type = "sigilen-bridge-response+jws"
 
 // Algorithm is the only signature algorithm (JWS alg).
 const Algorithm = "ES256"

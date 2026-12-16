@@ -22,7 +22,7 @@
 //
 // bridge_response_keys (at most two entries, omitted when the bridge has no
 // key) is the directory bridge's ES256 (P-256) public key that signs its
-// responses (header VerifyX-Bridge-Signature; contract in package bridge),
+// responses (header Sigilen-Bridge-Signature; contract in package bridge),
 // and during its grace period the rotated-out key (which signs only until
 // the control plane confirms the new key; see the response below):
 //
@@ -69,7 +69,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 )
 
 // Payload is the heartbeat body.
@@ -424,10 +424,10 @@ func (s *Sender) logVersionChange(v VersionStatus) {
 	s.lastVersionState = v.State
 	switch v.State {
 	case VersionUnsupported:
-		slog.Warn("this agent version is no longer supported; upgrade verifyx-agentd", "event", "agentd_version_unsupported",
+		slog.Warn("this agent version is no longer supported; upgrade sigilen-agentd", "event", "agentd_version_unsupported",
 			"connector_id", s.connectorID, "version", s.version, "minimum_version", v.Minimum)
 	case VersionUpdateAvailable:
-		slog.Info("a newer verifyx-agentd is available", "event", "agentd_update_available",
+		slog.Info("a newer sigilen-agentd is available", "event", "agentd_update_available",
 			"connector_id", s.connectorID, "version", s.version, "latest_version", v.Latest)
 	}
 }

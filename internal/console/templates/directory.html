@@ -33,7 +33,7 @@
 </section>
 <section class="card" aria-labelledby="tools-h">
 <div class="card-head"><h2 id="tools-h">Tools</h2></div>
-<p class="muted">These run with the bridge's service account and the same rules as a bridge search. Results are shown here only; they are not logged. At most 10 queries a minute. To try a sign-in, use <code>verifyx-agentd directory verify --login &lt;name&gt;</code> on this host: it performs a real bind, which counts toward the account's lockout policy. This console never asks for a user's password.</p>
+<p class="muted">These run with the bridge's service account and the same rules as a bridge search. Results are shown here only; they are not logged. At most 10 queries a minute. To try a sign-in, use <code>sigilen-agentd directory verify --login &lt;name&gt;</code> on this host: it performs a real bind, which counts toward the account's lockout policy. This console never asks for a user's password.</p>
 {{if .Error}}<p class="notice bad" role="alert">{{.Error}}</p>
 {{end}}<div class="grid">
 <form method="post" action="/directory/test">
@@ -88,5 +88,5 @@
 <ul>{{range .Groups}}<li><code>{{.}}</code></li>{{end}}</ul>
 {{end}}</section>
 {{end}}</section>
-<p class="cli">Command line: <code>verifyx-agentd status</code> (directory, lockout and service-account lines), <code>verifyx-agentd directory test --bridge-config &lt;file&gt; --filter '(objectClass=*)'</code>, <code>verifyx-agentd directory lookup --bridge-config &lt;file&gt; --attribute sAMAccountName --value &lt;login&gt;</code> and <code>verifyx-agentd doctor --bridge-config &lt;file&gt;</code> for the certificate.</p>
+<p class="cli">Command line: <code>sigilen-agentd status</code> (directory, lockout and service-account lines), <code>sigilen-agentd directory test --bridge-config &lt;file&gt; --filter '(objectClass=*)'</code>, <code>sigilen-agentd directory lookup --bridge-config &lt;file&gt; --attribute sAMAccountName --value &lt;login&gt;</code> and <code>sigilen-agentd doctor --bridge-config &lt;file&gt;</code> for the certificate.</p>
 {{end}}{{end}}

@@ -4,7 +4,7 @@
 {{range .Help.Commands}}<h2>{{.Shell}}</h2>
 <pre>{{.Line}}</pre>
 {{end}}<p>{{.Help.RunAs}}</p>
-<p class="muted">It prints this console's address and the current code. A code works once; after you sign in, the command prints a new one.{{if .Help.StateHint}} Add <code>--state &lt;your state file&gt;</code> (or set <code>VERIFYX_AGENTD_STATE</code>) if the state file is not at the default location.{{end}}</p>
+<p class="muted">It prints this console's address and the current code. A code works once; after you sign in, the command prints a new one.{{if .Help.StateHint}} Add <code>--state &lt;your state file&gt;</code> (or set <code>SIGILEN_AGENTD_STATE</code>) if the state file is not at the default location.{{end}}</p>
 <form method="post" action="/login">
 <input type="hidden" name="login_token" value="{{.Token}}">
 <div class="field">

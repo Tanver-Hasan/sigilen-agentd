@@ -21,14 +21,14 @@ const (
 	vecPublic   = "622035c5a7e67684404d00bf10377dd44c0ab6dd5dea683f76a323ba73ee4429"
 	vecKID      = "P3egX1-lp2cQ7JUYZ8dkvMcPdxYv9nkeAswzI9XNaZI"
 	vecConnID   = "conn_example"
-	vecIssuer   = "https://acme.verifyx.example"
+	vecIssuer   = "https://acme.sigilen.example"
 	vecJTI      = "8f14e45f-ceea-467f-a8a5-5e1d2c3b4a59"
 	vecLogin    = "ada@corp.example"
 	vecPassword = "correct horse battery staple"
-	vecInfo     = "001a766572696679782d6272696467652d70617373776f72642d7631000c636f6e6e5f6578616d706c65001c68747470733a2f2f61636d652e766572696679782e6578616d706c65"
-	vecAAD      = "001e766572696679782d6272696467652d70617373776f72642d6161642d7631002438663134653435662d636565612d343637662d613861352d356531643263336234613539001061646140636f72702e6578616d706c65"
-	vecEnc      = "6d61c72c8b337b5b67d5279ee1ffffa869c12cd141e52c9b177433e86a598e0d"
-	vecCT       = "1ec9e57c8cbd7fbc7eab23f3e2b0edf712b9c0e8579280bc461c86fcc3a5a026bcf3453368a8f5b23486dccc"
+	vecInfo     = "001a736967696c656e2d6272696467652d70617373776f72642d7631000c636f6e6e5f6578616d706c65001c68747470733a2f2f61636d652e736967696c656e2e6578616d706c65"
+	vecAAD      = "001e736967696c656e2d6272696467652d70617373776f72642d6161642d7631002438663134653435662d636565612d343637662d613861352d356531643263336234613539001061646140636f72702e6578616d706c65"
+	vecEnc      = "5b104ef02ca5bf6af4b60ec1b26ac01f7c60fa26d66f32bb7114e1b69b97514a"
+	vecCT       = "c361820227dd641b62e1f0594c2f8fbfab8eb37615990ed5685748cfd03bde16ff96037ea41aded5994d8ec3"
 )
 
 func unhex(t *testing.T, s string) []byte {
@@ -67,7 +67,7 @@ func TestWorkedVector(t *testing.T) {
 		"other login":     {info, must(AAD(vecJTI, "bob@corp.example"))},
 		"login case":      {info, must(AAD(vecJTI, "Ada@corp.example"))},
 		"other connector": {must(Info("conn_other", vecIssuer)), aad},
-		"other issuer":    {must(Info(vecConnID, "https://evil.verifyx.example")), aad},
+		"other issuer":    {must(Info(vecConnID, "https://evil.sigilen.example")), aad},
 	} {
 		if _, err := open(priv, unhex(t, vecEnc), unhex(t, vecCT), ctx[0], ctx[1]); !errors.Is(err, ErrDecrypt) {
 			t.Fatalf("%s: opened with the wrong context (%v)", name, err)

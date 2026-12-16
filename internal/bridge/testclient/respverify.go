@@ -13,7 +13,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
 )
 
 // MaxResponseAge bounds how far a response signature's iat may be from the
@@ -26,14 +26,14 @@ var ErrResponseSignature = errors.New("testclient: bridge response signature inv
 
 func sigErr(reason string) error { return fmt.Errorf("%w: %s", ErrResponseSignature, reason) }
 
-// VerifyResponse checks the VerifyX-Bridge-Signature value sig of one
-// response, exactly as the VerifyX Worker must before it trusts the
+// VerifyResponse checks the Sigilen-Bridge-Signature value sig of one
+// response, exactly as the Sigilen Worker must before it trusts the
 // response:
 //
 //  1. sig is present (a missing header fails: every response after the
 //     request token was verified is signed).
 //  2. It parses as a compact JWS with alg ES256 only (go-jose), one
-//     signature, protected header typ "verifyx-bridge-response+jws" and a
+//     signature, protected header typ "sigilen-bridge-response+jws" and a
 //     kid.
 //  3. kid names a key the control plane published for this connector in
 //     bridge_response_keys (keys, from the heartbeat, never from the

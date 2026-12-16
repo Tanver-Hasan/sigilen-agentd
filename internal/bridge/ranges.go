@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
 )
 
 // maxRangeReads bounds the range-retrieval loop for one attribute (with

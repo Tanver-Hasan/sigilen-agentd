@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Body}}
-<p class="notice info" role="note">Read-only. To change the directory bridge, edit its config file, check it with <code>verifyx-agentd doctor --bridge-config {{if .Settings.BridgeConfigPath}}{{.Settings.BridgeConfigPath}}{{else}}&lt;file&gt;{{end}}</code>, then restart the agent. Routes and who may use this directory are set in VerifyX.</p>
+<p class="notice info" role="note">Read-only. To change the directory bridge, edit its config file, check it with <code>sigilen-agentd doctor --bridge-config {{if .Settings.BridgeConfigPath}}{{.Settings.BridgeConfigPath}}{{else}}&lt;file&gt;{{end}}</code>, then restart the agent. Routes and who may use this directory are set in Sigilen.</p>
 <div class="grid">
 <section class="card" aria-labelledby="agent-h">
 <div class="card-head"><h2 id="agent-h">Agent</h2></div>
@@ -82,5 +82,5 @@
 </table>
 </section>
 {{end}}</div>
-<p class="cli">Command line: <code>verifyx-agentd config show --bridge-config &lt;file&gt;</code></p>
+<p class="cli">Command line: <code>sigilen-agentd config show --bridge-config &lt;file&gt;</code></p>
 {{end}}{{end}}

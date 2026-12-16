@@ -1,4 +1,4 @@
-// Package bridge is the verifyx-agentd directory bridge: a small loopback
+// Package bridge is the sigilen-agentd directory bridge: a small loopback
 // HTTP server that cloudflared forwards first-party directory requests to.
 // It authenticates every request from the tenant auth Worker (package
 // reqauth) and translates a narrow JSON API into LDAP operations against the
@@ -11,12 +11,12 @@
 // exact body). Every response to an authenticated request is signed (see
 // "Response signatures").
 //
-// # Response signatures (contract shared with the VerifyX service)
+// # Response signatures (contract shared with the Sigilen service)
 //
 // Every response the bridge sends after the request token verified (so its
 // jti is known) carries the header
 //
-//	VerifyX-Bridge-Signature: <compact JWS>
+//	Sigilen-Bridge-Signature: <compact JWS>
 //
 // on every route (/v1/health, /v1/search, /v1/verify-credentials,
 // /v1/resolve-groups) and for every status, including error bodies written
@@ -30,7 +30,7 @@
 //
 // JWS protected header (exactly these members):
 //
-//	{"alg":"ES256","kid":"<kid>","typ":"verifyx-bridge-response+jws"}
+//	{"alg":"ES256","kid":"<kid>","typ":"sigilen-bridge-response+jws"}
 //
 // Payload (JSON):
 //
@@ -42,7 +42,7 @@
 // bridge-response.key beside the state file (owner-only; package respkey),
 // created on the bridge's first start. kid is the RFC 7638 JWK thumbprint
 // (SHA-256, base64url without padding) of {"crv","kty","x","y"}. The
-// public key reaches VerifyX only in the heartbeat's bridge_response_keys
+// public key reaches Sigilen only in the heartbeat's bridge_response_keys
 // (package heartbeat), never through the tunnel. "bridge key rotate"
 // rotates it together with the HPKE key; the previous key stays published
 // with not_after for the same grace period (hpke.previous_key_grace,
@@ -72,7 +72,7 @@
 //
 // Verification (testclient.VerifyResponse is the reference): the header is
 // present; the JWS parses with alg ES256 only, one signature, typ
-// "verifyx-bridge-response+jws" and a kid; kid names a published key not
+// "sigilen-bridge-response+jws" and a kid; kid names a published key not
 // past its not_after; the signature verifies; jti equals the request
 // token's jti, status the HTTP status received, body_sha256 the SHA-256 of
 // the body bytes received; iat is within the verifier's window of its
@@ -125,7 +125,7 @@
 // Credential verification and group resolution look users up only under
 // ldap.base_dn.
 //
-// # POST /v1/verify-credentials (contract shared with the VerifyX service)
+// # POST /v1/verify-credentials (contract shared with the Sigilen service)
 //
 // Delegated authentication: the Worker sends the identifier the user typed
 // and the user's password, encrypted to the bridge's HPKE key (package
@@ -203,7 +203,7 @@
 // cannot be read or the directory kind is unknown.
 //
 //	account_ref = base64url_nopad(HMAC-SHA256(key,
-//	                "verifyx-agentd account_ref v1" || 0x00 || id))
+//	                "sigilen-agentd account_ref v1" || 0x00 || id))
 //
 // id is objectGUID as a lower-case UUID on Active Directory and entryUUID
 // (lower-cased; it must be a UUID) on any other directory. key is 32 random
@@ -341,7 +341,7 @@
 // itself (logon_not_permitted instead of invalid_credentials) already tells
 // a caller who does not know the password that the account is smart-card
 // only, as 52f tells that it is in Protected Users and 775 that it is
-// locked; that disclosure is to the authenticated VerifyX Worker, which
+// locked; that disclosure is to the authenticated Sigilen Worker, which
 // must not show account state to a user who has not proved the password
 // (password_verified is false here).
 //
@@ -355,7 +355,7 @@
 // random password before answering, so it costs the same connect, TLS and
 // bind round trip as a wrong password.
 //
-// # POST /v1/resolve-groups (contract shared with the VerifyX service)
+// # POST /v1/resolve-groups (contract shared with the Sigilen service)
 //
 // Returns the groups and account state of a user the Worker already knows,
 // by the user's immutable id, without a password: for example to refresh

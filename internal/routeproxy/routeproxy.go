@@ -86,9 +86,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
 )
 
 // DefaultMaxAge is how long the proxy keeps forwarding on a list the control

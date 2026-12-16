@@ -1,4 +1,4 @@
-module github.com/Tanver-Hasan/verifyx-agentd
+module github.com/Tanver-Hasan/sigilen-agentd
 
 go 1.26.11
 

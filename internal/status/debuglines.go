@@ -6,7 +6,7 @@ import (
 )
 
 // Transport debug lines: the connector transport's raw output, kept only
-// when the agent runs at the debug log level (cmd/verifyx-agentd wires
+// when the agent runs at the debug log level (cmd/sigilen-agentd wires
 // supervisor.Config.RawOutput to AddTransportDebugLine only then). They are
 // the transport's own words, so they are served only behind the status
 // token (/debug/transport) and written to the support bundle in its

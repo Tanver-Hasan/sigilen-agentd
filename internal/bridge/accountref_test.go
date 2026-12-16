@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/accountref"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/testclient"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/accountref"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/testclient"
 )
 
 const adaGUID = "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1" // ldaptest.GUID(0xa1)

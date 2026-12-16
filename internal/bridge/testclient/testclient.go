@@ -1,7 +1,7 @@
 // Package testclient is the reference client for the directory bridge's
 // POST /v1/verify-credentials and POST /v1/resolve-groups (ResolveGroups:
 // the same request token over the JSON body, no password). For
-// verify-credentials it does exactly what the VerifyX tenant
+// verify-credentials it does exactly what the Sigilen tenant
 // Worker must do, in the required order, so the Worker implementation can
 // be compared with it line by line.
 //
@@ -10,10 +10,10 @@
 //     info = credkey.Info(connector_id, issuer) and
 //     aad  = credkey.AAD(jti, login), login exactly as it goes in the body.
 //  3. Build the JSON body with kid, enc and ct (base64url, no padding).
-//  4. Sign a verifyx-bridge+jwt (ES256) over method, path and the SHA-256 of
+//  4. Sign a sigilen-bridge+jwt (ES256) over method, path and the SHA-256 of
 //     that exact body, with the same jti (package reqauth's claim profile).
 //  5. POST the body with "Authorization: Bearer <token>".
-//  6. Verify the VerifyX-Bridge-Signature response header against the
+//  6. Verify the Sigilen-Bridge-Signature response header against the
 //     bridge_response_keys the control plane published (VerifyResponse)
 //     before trusting the status or the body.
 //
@@ -35,9 +35,9 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
 )
 
 // Client calls a bridge as the tenant Worker would.

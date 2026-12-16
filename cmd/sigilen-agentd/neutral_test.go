@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/enroll"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/enroll"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // upstreamName matches the upstream project's and company's name in any
@@ -265,7 +265,7 @@ func TestDeprecationNotesNameNoUpstreamProject(t *testing.T) {
 	t.Cleanup(func() { deprecationOut = orig })
 	deprecationNotes.Clear()
 	t.Cleanup(deprecationNotes.Clear)
-	t.Setenv("VERIFYX_CLOUDFLARED", filepath.Join(t.TempDir(), "x"))
+	t.Setenv("SIGILEN_CLOUDFLARED", filepath.Join(t.TempDir(), "x"))
 	fs := newTestFlagSet()
 	resolve := transportFlags(fs, "x")
 	if err := fs.Parse([]string{"-" + legacyTransportFlag, "/opt/x"}); err != nil {
@@ -274,7 +274,7 @@ func TestDeprecationNotesNameNoUpstreamProject(t *testing.T) {
 	resolve()
 	resolve() // once per process
 	got := buf.String()
-	if strings.Count(got, "\n") != 2 || !strings.Contains(got, "--transport") || !strings.Contains(got, "VERIFYX_TRANSPORT") {
+	if strings.Count(got, "\n") != 2 || !strings.Contains(got, "--transport") || !strings.Contains(got, "SIGILEN_TRANSPORT") {
 		t.Fatalf("notes = %q", got)
 	}
 	assertNeutral(t, "deprecation notes", got)
@@ -408,7 +408,7 @@ func TestLegacyEnrolledStateStillLoadsForRun(t *testing.T) {
 	if st.TunnelToken != legacyEnroll || st.ConnectorID != "conn_legacy" || st.AgentToken != "FAKE-AGENT-0001" {
 		t.Fatalf("legacy state not read as written: connector %q", st.ConnectorID)
 	}
-	if _, err := supervisor.New(supervisor.Config{Transport: "verifyx-transport", TunnelToken: st.TunnelToken}); err != nil {
+	if _, err := supervisor.New(supervisor.Config{Transport: "sigilen-transport", TunnelToken: st.TunnelToken}); err != nil {
 		t.Fatalf("supervisor refused the legacy transport credential: %v", err)
 	}
 }

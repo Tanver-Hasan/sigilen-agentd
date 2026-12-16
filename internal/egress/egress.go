@@ -1,4 +1,4 @@
-// Package egress builds the HTTP clients the agent uses to reach the VerifyX
+// Package egress builds the HTTP clients the agent uses to reach the Sigilen
 // control plane and tenant issuers, and classifies their failures.
 //
 // Every outbound HTTP client honours HTTPS_PROXY, HTTP_PROXY and NO_PROXY

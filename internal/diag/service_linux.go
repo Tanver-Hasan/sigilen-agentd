@@ -23,7 +23,7 @@ var systemctlPaths = []string{"/usr/bin/systemctl", "/bin/systemctl"}
 // systemdProperties are the only fields kept from "systemctl show".
 var systemdProperties = []string{"LoadState", "ActiveState", "SubState", "UnitFileState", "NRestarts", "ExecMainStatus"}
 
-// collectService looks for a systemd unit named verifyx-agentd. It runs one
+// collectService looks for a systemd unit named sigilen-agentd. It runs one
 // fixed command line (no user input, minimal environment, 3 s timeout,
 // 4 KiB of output read) and keeps allow-listed properties only. Only the
 // diag command calls it; the console never runs a command.

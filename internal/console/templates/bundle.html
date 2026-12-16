@@ -1,7 +1,7 @@
 {{define "content"}}{{with .Body}}
 <section class="card" aria-labelledby="contents-h">
 <div class="card-head"><h2 id="contents-h">What the bundle contains</h2></div>
-<p>The same zip as <code>verifyx-agentd bundle</code>. It never contains the tunnel token, the agent credential, the bind password, the bind DN or the base DN. It does name hosts, addresses and the connector: read it before you share it.</p>
+<p>The same zip as <code>sigilen-agentd bundle</code>. It never contains the tunnel token, the agent credential, the bind password, the bind DN or the base DN. It does name hosts, addresses and the connector: read it before you share it.</p>
 <div class="table-wrap"><table>
 <caption class="visually-hidden">Files in the support bundle</caption>
 <thead><tr><th scope="col">File</th><th scope="col">What it holds</th><th scope="col">Included</th></tr></thead>
@@ -21,5 +21,5 @@
 <pre>{{.Line}}</pre>
 {{end}}<p>{{.SignIn.RunAs}}</p>
 </section>
-<p class="cli">Command line: <code>verifyx-agentd bundle --output &lt;file.zip&gt;</code></p>
+<p class="cli">Command line: <code>sigilen-agentd bundle --output &lt;file.zip&gt;</code></p>
 {{end}}{{end}}

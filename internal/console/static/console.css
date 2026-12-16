@@ -1,4 +1,4 @@
-/* verifyx-agentd local console: layout and components on top of the
+/* sigilen-agentd local console: layout and components on top of the
    embedded design-system stylesheet (kumo-standalone.css), whose colour,
    type and font tokens it uses. No script, no external resource, no inline
    style: the Content-Security-Policy allows only these two files.

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
 )
 
 // syncedLogBuffer is a goroutine-safe log sink.

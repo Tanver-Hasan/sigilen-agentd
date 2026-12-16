@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/diag"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/diag"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
 )
 
 // diagSeams lets tests point diag at fake endpoints; nil in production.
@@ -26,9 +26,9 @@ var diagSeams func(*diag.Options)
 func cmdDiag(args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("diag", flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path (only its connector id and control plane URL are read)")
-	bridgeConfig := fs.String("bridge-config", os.Getenv("VERIFYX_BRIDGE_CONFIG"), "directory bridge config file (tests the directory and includes the config, redacted)")
+	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file (tests the directory and includes the config, redacted)")
 	resolveTransport := transportFlags(fs, "connector transport binary to check (default: as run finds it)")
-	output := fs.String("output", "", "zip file to write (default verifyx-agentd-diag-<UTC time>.zip in the current directory)")
+	output := fs.String("output", "", "zip file to write (default sigilen-agentd-diag-<UTC time>.zip in the current directory)")
 	force := fs.Bool("force", false, "overwrite an existing output file")
 	asJSON := fs.Bool("json", false, "print a machine-readable summary instead of the checklist")
 	quick := fs.Bool("quick", false, "skip the path test (repeated connections to each destination)")
@@ -54,7 +54,7 @@ func cmdDiag(args []string, out io.Writer) error {
 	started := time.Now().UTC()
 	outPath := *output
 	if outPath == "" {
-		outPath = "verifyx-agentd-diag-" + started.Format("20060102T150405Z") + ".zip"
+		outPath = "sigilen-agentd-diag-" + started.Format("20060102T150405Z") + ".zip"
 	}
 	if _, err := os.Lstat(outPath); err == nil && !*force {
 		return &exitError{code: 2, msg: outPath + " already exists (use --force to overwrite)"}
@@ -64,12 +64,12 @@ func cmdDiag(args []string, out io.Writer) error {
 
 	tb := resolveTransport()
 	opts := diag.Options{
-		Version: version, StatePath: path, ControlPlane: os.Getenv("VERIFYX_CONTROL_PLANE"),
+		Version: version, StatePath: path, ControlPlane: os.Getenv("SIGILEN_CONTROL_PLANE"),
 		BridgeConfig: *bridgeConfig, Transport: tb.Path, TransportSource: tb.Source,
 		Quick: *quick, NoDirectory: *noDirectory, Duration: *duration, Flags: flags,
 	}
 	if !*asJSON {
-		fmt.Fprintf(out, "verifyx-agentd diag %s: testing every hop this agent depends on (about 30-60 s)\n\n", version)
+		fmt.Fprintf(out, "sigilen-agentd diag %s: testing every hop this agent depends on (about 30-60 s)\n\n", version)
 		opts.Progress = func(r doctor.Report) { fmt.Fprint(out, diag.StepLine(r)) }
 	}
 	if diagSeams != nil {
@@ -111,7 +111,7 @@ func cmdDiag(args []string, out io.Writer) error {
 				fmt.Fprintf(out, "  %s\n", n)
 			}
 			fmt.Fprintln(out, "It holds no tokens, passwords, keys or directory user data, but it names this host's addresses,")
-			fmt.Fprintln(out, "the directory server and the network path: share it only with VerifyX support.")
+			fmt.Fprintln(out, "the directory server and the network path: share it only with Sigilen support.")
 		}
 	}
 	if werr != nil {

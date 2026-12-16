@@ -45,12 +45,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/supervisor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
 
 // SetMarker replaces a configured value that the bundle does not include.
@@ -59,7 +59,7 @@ const SetMarker = "[set, not included]"
 // KnownEnv is the list of environment variables environment.txt reports as
 // set or unset. Values are never read into the bundle.
 var KnownEnv = []string{
-	"VERIFYX_AGENTD_STATE", supervisor.EnvTransport, "VERIFYX_BRIDGE_CONFIG", "VERIFYX_CONTROL_PLANE",
+	"SIGILEN_AGENTD_STATE", supervisor.EnvTransport, "SIGILEN_BRIDGE_CONFIG", "SIGILEN_CONTROL_PLANE",
 	"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "TUNNEL_METRICS", "TUNNEL_LOGLEVEL", "TUNNEL_TRANSPORT_PROTOCOL",
 }
@@ -130,7 +130,7 @@ type File struct {
 // step with Write.
 var Contents = []File{
 	{"version.txt", "The agent version and when the bundle was made.", ""},
-	{"status.json", "The status snapshot (the same as \"verifyx-agentd status --json\"): states, counters, times, the connector id, the control plane and directory host names. No tokens.", ""},
+	{"status.json", "The status snapshot (the same as \"sigilen-agentd status --json\"): states, counters, times, the connector id, the control plane and directory host names. No tokens.", ""},
 	{"events.jsonl", "Recent agent events with their allow-listed fields only (event names, result codes, durations, request ids). Never tokens, passwords, filters or DNs.", ""},
 	{"doctor.json", "The diagnostic checks, run without secrets: the bind and base-DN checks are skipped. Names hosts and addresses.", ""},
 	{"environment.txt", "The operating system, Go and transport versions, and which known environment variables are set (never their values).", ""},
@@ -184,7 +184,7 @@ func Collect(ctx context.Context, opts Options) []Entry {
 		build func() []byte
 	}{
 		{"version.txt", func() []byte {
-			return fmt.Appendf(nil, "verifyx-agentd %s\nbundle created %s\n", opts.Version, stamp.Format(time.RFC3339))
+			return fmt.Appendf(nil, "sigilen-agentd %s\nbundle created %s\n", opts.Version, stamp.Format(time.RFC3339))
 		}},
 		{"status.json", func() []byte {
 			if opts.Source != nil {

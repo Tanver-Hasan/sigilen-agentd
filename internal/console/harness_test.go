@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // Recognisable fake secrets that must never appear in a console response.
@@ -179,7 +179,7 @@ func newHarness(t *testing.T, opts ...options) *harness {
 			return err
 		},
 		LastReport: func() *SentReport { return h.report.Load() },
-		Settings: Settings{Version: "1.2.3", StatePath: filepath.Join(h.stateDir, "state.json"), StatusListen: "127.0.0.1:7393", TunnelMetrics: "auto", Transport: "verifyx-transport",
+		Settings: Settings{Version: "1.2.3", StatePath: filepath.Join(h.stateDir, "state.json"), StatusListen: "127.0.0.1:7393", TunnelMetrics: "auto", Transport: "sigilen-transport",
 			ControlPlaneURL: "https://cp.example"},
 		Logger: logger,
 		Now:    c.now,
@@ -190,7 +190,7 @@ func newHarness(t *testing.T, opts ...options) *harness {
 	deps.Settings.Executable = o.executable
 	if !o.noDirectory {
 		deps.Directory = testBridge(t, h.dir)
-		deps.Settings.BridgeConfigPath = "/etc/verifyx/bridge.json"
+		deps.Settings.BridgeConfigPath = "/etc/sigilen/bridge.json"
 	}
 	ln, err := Listen(context.Background(), "127.0.0.1:0")
 	if err != nil {

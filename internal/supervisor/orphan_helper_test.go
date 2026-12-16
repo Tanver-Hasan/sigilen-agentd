@@ -13,7 +13,7 @@ import (
 // the way runOnce does and prints the child's pid) or as that child (it
 // sleeps). It reports whether it ran a helper role.
 func orphanHelper() bool {
-	switch os.Getenv("VERIFYX_ORPHAN_ROLE") {
+	switch os.Getenv("SIGILEN_ORPHAN_ROLE") {
 	case "child":
 		time.Sleep(2 * time.Minute)
 		return true
@@ -21,7 +21,7 @@ func orphanHelper() bool {
 		runtime.LockOSThread()
 		// configureChild sets Cancel, which needs CommandContext, as in runOnce.
 		cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^$")
-		cmd.Env = append(os.Environ(), "VERIFYX_ORPHAN_ROLE=child")
+		cmd.Env = append(os.Environ(), "SIGILEN_ORPHAN_ROLE=child")
 		configureChild(cmd)
 		if err := cmd.Start(); err != nil {
 			fmt.Println("ERR", err)

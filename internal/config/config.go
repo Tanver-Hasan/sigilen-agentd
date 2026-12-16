@@ -1,4 +1,4 @@
-// Package config loads and persists verifyx-agentd local state.
+// Package config loads and persists sigilen-agentd local state.
 // Secrets (tunnel token, agent token) live only in the state file, which is
 // owner-only (mode 0600 on Unix, a protected owner-only DACL on Windows; see
 // package localfile), and are never written to logs.
@@ -12,7 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
 )
 
 // State is the on-disk enrollment record written by `enroll` and read by `run`.
@@ -23,16 +23,16 @@ type State struct {
 	ControlPlane string `json:"control_plane"`
 }
 
-// DefaultStatePath returns ~/.verifyx-agentd/state.json (or VERIFYX_AGENTD_STATE).
+// DefaultStatePath returns ~/.sigilen-agentd/state.json (or SIGILEN_AGENTD_STATE).
 func DefaultStatePath() (string, error) {
-	if override := os.Getenv("VERIFYX_AGENTD_STATE"); override != "" {
+	if override := os.Getenv("SIGILEN_AGENTD_STATE"); override != "" {
 		return override, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("home dir: %w", err)
 	}
-	return filepath.Join(home, ".verifyx-agentd", "state.json"), nil
+	return filepath.Join(home, ".sigilen-agentd", "state.json"), nil
 }
 
 // Load reads the state file. Missing file is an error — run `enroll` first.
@@ -45,14 +45,14 @@ func Load(path string) (*State, error) {
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read state %s: %w (run `verifyx-agentd enroll` first)", path, err)
+		return nil, fmt.Errorf("read state %s: %w (run `sigilen-agentd enroll` first)", path, err)
 	}
 	var state State
 	if err := json.Unmarshal(raw, &state); err != nil {
 		return nil, fmt.Errorf("parse state %s: %w", path, err)
 	}
 	if state.ConnectorID == "" || state.TunnelToken == "" || state.AgentToken == "" || state.ControlPlane == "" {
-		return nil, fmt.Errorf("state %s is incomplete; re-run `verifyx-agentd enroll`", path)
+		return nil, fmt.Errorf("state %s is incomplete; re-run `sigilen-agentd enroll`", path)
 	}
 	return &state, nil
 }

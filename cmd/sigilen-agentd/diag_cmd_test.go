@@ -23,14 +23,14 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldaptest"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/diag"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/statusapi"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldaptest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/diag"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
 // Planted values: every kind of secret, and a directory user, that must
@@ -377,8 +377,8 @@ func TestDiagOfflineWithoutState(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	_ = ln.Close()
-	t.Setenv("VERIFYX_CONTROL_PLANE", "")
-	t.Setenv("VERIFYX_BRIDGE_CONFIG", "")
+	t.Setenv("SIGILEN_CONTROL_PLANE", "")
+	t.Setenv("SIGILEN_BRIDGE_CONFIG", "")
 	endpoints := []doctor.Endpoint{{Label: "edge-1", Host: "127.0.0.1", Port: port}, {Label: "edge-2", Host: "no-such-host.invalid", Port: "7844"}}
 	seams := func(o *diag.Options) {
 		o.Doctor.SkipEgress = true

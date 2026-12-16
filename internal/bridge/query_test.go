@@ -8,7 +8,7 @@ import (
 	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
 )
 
 func TestQueryUsesSearchValidation(t *testing.T) {
@@ -106,17 +106,17 @@ func TestEffectiveConfigHidesSecrets(t *testing.T) {
 	m := baseConfig(t)
 	l := ldapSection(m)
 	delete(l, "bind_password_file")
-	l["bind_password_env"] = "VERIFYX_EFFECTIVE_PW"
-	t.Setenv("VERIFYX_EFFECTIVE_PW", "effective-secret")
+	l["bind_password_env"] = "SIGILEN_EFFECTIVE_PW"
+	t.Setenv("SIGILEN_EFFECTIVE_PW", "effective-secret")
 	cfg, err := parse(t, m)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := cfg.Effective()
-	if e.LDAP.BindDN != "set" || e.LDAP.BindPasswordSource != "environment variable VERIFYX_EFFECTIVE_PW" || e.LDAP.BaseDN != "DC=corp,DC=example" {
+	if e.LDAP.BindDN != "set" || e.LDAP.BindPasswordSource != "environment variable SIGILEN_EFFECTIVE_PW" || e.LDAP.BaseDN != "DC=corp,DC=example" {
 		t.Fatalf("effective = %+v", e.LDAP)
 	}
-	if strings.Contains(strings.ToLower(e.LDAP.BindPasswordSource+e.LDAP.BindDN), "svc-verifyx") {
+	if strings.Contains(strings.ToLower(e.LDAP.BindPasswordSource+e.LDAP.BindDN), "svc-sigilen") {
 		t.Fatal("bind DN leaked")
 	}
 }

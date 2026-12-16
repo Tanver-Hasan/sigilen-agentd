@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/credkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/reqauth"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/heartbeat"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/reqauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 type heartbeatHealth = heartbeat.Health
@@ -127,7 +127,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess *se
 	s.render(w, http.StatusOK, "overview", p)
 }
 
-// hops is the chain from VerifyX to the directory, each with a state.
+// hops is the chain from Sigilen to the directory, each with a state.
 func hops(s status.Snapshot, bridgeOn bool) []hopView {
 	rs := s.Overall.Reasons
 	word := map[string]string{"ok": "working", "bad": "failing", "warn": "attention", "off": "not checked yet"}
@@ -194,7 +194,7 @@ func areas(s status.Snapshot, bridgeOn bool) []areaView {
 	out := []areaView{
 		{"/connection", "Connection", conn, "", "Transport " + s.Tunnel.State + ", " + strconv.Itoa(s.Tunnel.Connections) + " connection(s), " +
 			strconv.Itoa(s.ControlPlane.ConsecutiveFailures) + " failed heartbeat(s) in a row."},
-		{"/routes", "Synced from VerifyX", routes, "", strconv.Itoa(s.Routes.Count) + " route(s); last sync " + when(s.Routes.LastSyncSuccessAt) + "."},
+		{"/routes", "Synced from Sigilen", routes, "", strconv.Itoa(s.Routes.Count) + " route(s); last sync " + when(s.Routes.LastSyncSuccessAt) + "."},
 	}
 	if bridgeOn {
 		b := s.Bridge
@@ -213,10 +213,10 @@ func areas(s status.Snapshot, bridgeOn bool) []areaView {
 			areaView{"/directory", "Directory", dir, "", "Server " + b.LDAPServerName + " (" + b.LDAPTLSMode + "); " + yesNo(b.LDAPReachable, "not checked yet") + " on the last check."},
 			areaView{"/activity", "Sign-in activity", "", "", strconv.FormatUint(b.Authentications.Total, 10) + " credential check(s), " +
 				strconv.FormatUint(b.Requests.Denied, 10) + " request(s) denied since start."},
-			areaView{"/keys", "Keys", keys, "", "Password key " + orDash(b.HPKEKey.KID) + "; " + strconv.Itoa(b.JWKS.KeyCount) + " signing key(s) from VerifyX."},
+			areaView{"/keys", "Keys", keys, "", "Password key " + orDash(b.HPKEKey.KID) + "; " + strconv.Itoa(b.JWKS.KeyCount) + " signing key(s) from Sigilen."},
 		)
 	}
-	out = append(out, areaView{"/checks", "Diagnostics", "", "", "Run the same checks as \"verifyx-agentd doctor\"."})
+	out = append(out, areaView{"/checks", "Diagnostics", "", "", "Run the same checks as \"sigilen-agentd doctor\"."})
 	word := map[string]string{"ok": "Working", "warn": "Attention", "bad": "Failing", "off": "Not checked yet"}
 	for i := range out {
 		out[i].Word = word[out[i].State]
@@ -306,7 +306,7 @@ func (s *Server) handleConnectionPage(w http.ResponseWriter, _ *http.Request, se
 	} else if cp.LastAttemptAt != nil {
 		httpStatus = "none (no response to the last heartbeat)"
 	}
-	v.Heartbeat = badge(card{ID: "heartbeat-h", Name: "Heartbeat to the VerifyX control plane", State: hbState, Rows: []row{
+	v.Heartbeat = badge(card{ID: "heartbeat-h", Name: "Heartbeat to the Sigilen control plane", State: hbState, Rows: []row{
 		{"Control plane", snap.Agent.ControlPlaneHost},
 		{"Route enforcement", routeEnforcement(snap.RouteProxy)},
 		{"Last heartbeat sent", when(cp.LastAttemptAt)},
@@ -339,9 +339,9 @@ func (s *Server) handleConnectionPage(w http.ResponseWriter, _ *http.Request, se
 		}
 	}
 
-	v.Proxies = append(v.Proxies, proxyRow{"VerifyX control plane (heartbeat, routes)", proxyWords(s.deps.Settings.ControlPlaneURL), "HTTPS"})
+	v.Proxies = append(v.Proxies, proxyRow{"Sigilen control plane (heartbeat, routes)", proxyWords(s.deps.Settings.ControlPlaneURL), "HTTPS"})
 	if s.deps.Directory != nil {
-		v.Proxies = append(v.Proxies, proxyRow{"VerifyX signing keys (tenant issuer)", proxyWords(s.deps.Directory.Effective().Issuer), "HTTPS"})
+		v.Proxies = append(v.Proxies, proxyRow{"Sigilen signing keys (tenant issuer)", proxyWords(s.deps.Directory.Effective().Issuer), "HTTPS"})
 	}
 	v.Proxies = append(v.Proxies, proxyRow{"Connector network", "the connector transport's own connections; see Diagnostics for the outbound checks", "TCP and UDP 7844"})
 
@@ -448,7 +448,7 @@ func (s *Server) handleActivityPage(w http.ResponseWriter, r *http.Request, sess
 		v.Spark = newSparkline("Duration of the last "+strconv.Itoa(len(a.RecentMS))+" credential checks: median "+
 			strconv.FormatInt(a.Latency.P50, 10)+" ms, 95th percentile "+strconv.FormatInt(a.Latency.P95, 10)+" ms", a.RecentMS)
 	}
-	v.Requests = card{ID: "requests-h", Name: "Requests from VerifyX", Rows: []row{
+	v.Requests = card{ID: "requests-h", Name: "Requests from Sigilen", Rows: []row{
 		{"Allowed", strconv.FormatUint(b.Requests.Authorized, 10)},
 		{"Denied", strconv.FormatUint(b.Requests.Denied, 10)},
 	}}
@@ -488,7 +488,7 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 	vs := s.deps.Directory.VerifySettings()
 	k := b.HPKEKey
 	v := keysView{KeyIDs: b.JWKS.KeyIDs, KeyFile: keyFile(s.deps.Settings.StatePath)}
-	pw := card{ID: "hpke-h", Name: "Password-encryption key", Note: "VerifyX encrypts each password to this key before it leaves the VerifyX service; only this agent can open it. The public key reaches VerifyX in the heartbeat, never through the tunnel."}
+	pw := card{ID: "hpke-h", Name: "Password-encryption key", Note: "Sigilen encrypts each password to this key before it leaves the Sigilen service; only this agent can open it. The public key reaches Sigilen in the heartbeat, never through the tunnel."}
 	if k.KID == "" {
 		pw.State, pw.Word = "off", "None yet"
 		pw.Rows = []row{{"Key id", "none yet (created when the bridge starts)"}}
@@ -509,7 +509,7 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 	v.Password = pw
 
 	rk := b.ResponseKey
-	rc := card{ID: "resp-h", Name: "Response-signing key", Note: "The bridge signs every answer to an authenticated request with this key, so VerifyX can tell this agent's answers from forged or altered ones. The public key reaches VerifyX in the heartbeat, never through the tunnel."}
+	rc := card{ID: "resp-h", Name: "Response-signing key", Note: "The bridge signs every answer to an authenticated request with this key, so Sigilen can tell this agent's answers from forged or altered ones. The public key reaches Sigilen in the heartbeat, never through the tunnel."}
 	if rk.KID == "" {
 		rc.State, rc.Word = "off", "None yet"
 		rc.Rows = []row{{"Key id", "none yet (created when the bridge starts)"}}
@@ -524,7 +524,7 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 		case rk.SigningKID == "" || rk.SigningKID == rk.KID:
 			rc.Rows = append(rc.Rows, row{"Signing with", "this key"})
 		default:
-			rc.Rows = append(rc.Rows, row{"Signing with", rk.SigningKID + " (the previous key, until VerifyX confirms this key in a heartbeat answer)"})
+			rc.Rows = append(rc.Rows, row{"Signing with", rk.SigningKID + " (the previous key, until Sigilen confirms this key in a heartbeat answer)"})
 		}
 		if rk.PreviousKID != "" {
 			rc.Rows = append(rc.Rows, row{"Previous key id (published)", rk.PreviousKID}, row{"Previous key published until", when(rk.PreviousNotAfter)})
@@ -534,7 +534,7 @@ func (s *Server) handleKeysPage(w http.ResponseWriter, r *http.Request, sess *se
 	}
 	v.Response = rc
 
-	sign := card{ID: "jwks-h", Name: "Request-signing keys from VerifyX", Note: "Every request from VerifyX carries a token signed with one of these keys; the bridge refuses a request it cannot verify."}
+	sign := card{ID: "jwks-h", Name: "Request-signing keys from Sigilen", Note: "Every request from Sigilen carries a token signed with one of these keys; the bridge refuses a request it cannot verify."}
 	switch {
 	case b.JWKS.LastFetchOK == nil:
 		sign.State, sign.Word = "off", "Not fetched yet"

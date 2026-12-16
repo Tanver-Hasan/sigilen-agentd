@@ -4,8 +4,8 @@
 {{with .Verdict}}<p class="hop">Failing hop: {{.Hop}}</p>
 <p>{{.Summary}} <span class="muted">({{.Code}})</span></p>
 <p><strong>Next step:</strong> {{.Action}}</p>
-{{else}}<p>VerifyX can reach this agent, and every hop the agent checks is working.</p>
-{{end}}<ol class="hops" aria-label="Hops from VerifyX to the directory">
+{{else}}<p>Sigilen can reach this agent, and every hop the agent checks is working.</p>
+{{end}}<ol class="hops" aria-label="Hops from Sigilen to the directory">
 {{range .Hops}}<li><span class="badge {{stateClass .State}}"><span aria-hidden="true">{{stateSymbol .State}}</span> {{.Name}}<span class="visually-hidden">: {{.Word}}</span></span></li>
 {{end}}</ol>
 {{if .Others}}<h3>Also reported</h3>
@@ -24,5 +24,5 @@
 </section>
 </div>
 <p class="muted">Snapshot taken {{at .Snap.GeneratedAt}}. Refresh this page automatically: <a href="/?refresh=10">every 10 seconds</a>, <a href="/?refresh=30">30 seconds</a>, <a href="/?refresh=60">60 seconds</a>, or <a href="/">off</a>.</p>
-<p class="cli">Command line: <code>verifyx-agentd status</code> (add <code>--json</code> for the full snapshot).</p>
+<p class="cli">Command line: <code>sigilen-agentd status</code> (add <code>--json</code> for the full snapshot).</p>
 {{end}}{{end}}

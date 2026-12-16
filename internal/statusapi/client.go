@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 // ErrNotRunning means no running agent could be reached: there is no

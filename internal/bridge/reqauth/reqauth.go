@@ -10,7 +10,7 @@
 // JOSE header:
 //
 //	alg  "ES256"               exactly; every other value is rejected
-//	typ  "verifyx-bridge+jwt"  exactly
+//	typ  "sigilen-bridge+jwt"  exactly
 //	kid  required; selects the P-256 key from the issuer JWKS
 //	     (no "jwk", "jku", "x5u" or "crit" headers; an "x5c" header is
 //	     ignored and never used to select or trust a key)
@@ -19,7 +19,7 @@
 //
 //	iss          the tenant issuer, byte-for-byte equal to the bridge's
 //	             configured issuer (never discovered from the token)
-//	aud          string or array containing "urn:verifyx:connector:<connector_id>"
+//	aud          string or array containing "urn:sigilen:connector:<connector_id>"
 //	iat          required, NumericDate, not more than 30 s in the future
 //	exp          required, NumericDate; now <= exp + 30 s; 0 < exp - iat <= 120 s
 //	nbf          optional; if present, now >= nbf - 30 s
@@ -53,13 +53,13 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/egress"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 )
 
 // Profile constants.
 const (
-	TokenType           = "verifyx-bridge+jwt"
-	AudiencePrefix      = "urn:verifyx:connector:"
+	TokenType           = "sigilen-bridge+jwt"
+	AudiencePrefix      = "urn:sigilen:connector:"
 	MaxLifetime         = 120 * time.Second
 	ClockSkew           = 30 * time.Second
 	MaxBodyBytes        = 1 << 20

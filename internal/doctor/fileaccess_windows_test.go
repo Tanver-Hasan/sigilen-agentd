@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile/localfiletest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile/localfiletest"
 )
 
 // A secret file and a bind password file that BUILTIN\Users can read are

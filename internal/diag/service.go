@@ -11,4 +11,4 @@ type Service struct {
 }
 
 // serviceName is the unit or task name the README's install steps use.
-const serviceName = "verifyx-agentd"
+const serviceName = "sigilen-agentd"

@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/localfile/localfiletest"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile/localfiletest"
 )
 
 const sidBuiltinUsers = "S-1-5-32-545"

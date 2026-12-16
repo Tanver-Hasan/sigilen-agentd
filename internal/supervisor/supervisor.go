@@ -1,4 +1,4 @@
-// Package supervisor runs the connector transport (verifyx-transport) as a
+// Package supervisor runs the connector transport (sigilen-transport) as a
 // child process, restarting it with exponential backoff on exit. The
 // transport credential is passed via environment, never on the command line
 // or in logs.
@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
 )
 
 // Supervisor states reported to a Reporter. They match the status package.
@@ -262,7 +262,7 @@ func (s *Supervisor) runOnce(ctx context.Context) string {
 }
 
 // transportArgs is the transport's argv. argv[0] is always
-// "verifyx-transport", whatever the file is called. The options are
+// "sigilen-transport", whatever the file is called. The options are
 // "tunnel" options, so they go before "run":
 //
 //   - --no-autoupdate: the transport never replaces its own binary; the

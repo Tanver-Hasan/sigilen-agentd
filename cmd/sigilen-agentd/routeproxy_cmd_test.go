@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/routeproxy"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/routeproxy"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 func TestRunRejectsBadRouteProxyMaxAge(t *testing.T) {

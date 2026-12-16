@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/allowlist"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/ldapconn"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bundle"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/config"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/doctor"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/loopback"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/status"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/allowlist"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/ldapconn"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bundle"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/loopback"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
 var getPages = []string{"/", "/connection", "/directory", "/activity", "/routes", "/keys", "/checks", "/logs", "/bundle", "/config"}
@@ -697,7 +697,7 @@ func TestBundleDownloadIsPostAndHasNoSecrets(t *testing.T) {
 		t.Fatal("GET /bundle built a bundle")
 	}
 	r := h.post("/bundle", csrf, nil)
-	if r.code != http.StatusOK || r.header.Get("Content-Type") != "application/zip" || !strings.HasPrefix(r.header.Get("Content-Disposition"), "attachment; filename=\"verifyx-agentd-support-") {
+	if r.code != http.StatusOK || r.header.Get("Content-Type") != "application/zip" || !strings.HasPrefix(r.header.Get("Content-Disposition"), "attachment; filename=\"sigilen-agentd-support-") {
 		t.Fatalf("bundle = %d %v", r.code, r.header)
 	}
 	zr, err := zip.NewReader(bytes.NewReader([]byte(r.body)), int64(len(r.body)))
@@ -785,7 +785,7 @@ func TestDirectoryPageShowsSignInStateWithoutAPasswordForm(t *testing.T) {
 	h.reg.BridgeAuthentication("invalid_credentials", 40*time.Millisecond)
 	h.reg.BridgeAuthentication("invalid_credentials", 40*time.Millisecond)
 	want := map[string][]string{
-		"/keys":      {"kid-test-123", "<td>3 days</td>", "bridge key rotate", "rk-test-456", "Response-signing key", "bridge.response_key", "rk-prev-789 (the previous key, until VerifyX confirms this key"},
+		"/keys":      {"kid-test-123", "<td>3 days</td>", "bridge key rotate", "rk-test-456", "Response-signing key", "bridge.response_key", "rk-prev-789 (the previous key, until Sigilen confirms this key"},
 		"/activity":  {`<p class="tile-value">3</p>`, "<code>invalid_credentials</code></th><td>Wrong password</td><td class=\"num\">2</td>", "Median</th><td>40ms"},
 		"/directory": {"directory verify --login", `<option value="userPrincipalName"`},
 		"/config":    {"userPrincipalName, sAMAccountName, mail", "max_failures 5, failure_window 15m0s"},

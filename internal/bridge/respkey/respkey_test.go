@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/respkey"
-	"github.com/Tanver-Hasan/verifyx-agentd/internal/bridge/testclient"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/testclient"
 )
 
 // The worked vector of package bridge's "Response signatures" section.
@@ -29,9 +29,9 @@ const (
 	vecBody = `{"status":"ok"}`
 	vecHash = "op7isVxJQxHFJSF2bkSvVqOtIkjnqKtGXlIGRjwT0og"
 	vecIAT  = 1796083200
-	vecJWS  = "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJ2ZXJpZnl4LWJyaWRnZS1yZXNwb25zZStqd3MifQ" +
+	vecJWS  = "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLWJyaWRnZS1yZXNwb25zZStqd3MifQ" +
 		".eyJqdGkiOiI4ZjE0ZTQ1Zi1jZWVhLTQ2N2YtYThhNS01ZTFkMmMzYjRhNTkiLCJzdGF0dXMiOjIwMCwiYm9keV9zaGEyNTYiOiJvcDdpc1Z4SlF4SEZKU0YyYmtTdlZxT3RJa2pucUt0R1hsSUdSandUMG9nIiwiaWF0IjoxNzk2MDgzMjAwfQ" +
-		".vSOgT6v_M_gXJisc7Hzb2QUTMGxmFgbfu7f1JRqcJzkv8J1GvPvUKmffLFRWUkMWWgc7IspncAYUEDEajulK0Q"
+		".uRQPduVL23OJbtftizyzd0HdGpsNDxblwGWj5YDr9ajWWvxNAW59Bx2IR-7rezN3-j9yw-CkyFprPCystiwFaw"
 )
 
 func b64d(t *testing.T, s string) []byte {
@@ -81,7 +81,7 @@ func TestWorkedVector(t *testing.T) {
 		t.Fatalf("vector does not verify: %v", err)
 	}
 	parts := strings.Split(vecJWS, ".")
-	if string(b64d(t, parts[0])) != `{"alg":"ES256","kid":"`+vecKID+`","typ":"verifyx-bridge-response+jws"}` {
+	if string(b64d(t, parts[0])) != `{"alg":"ES256","kid":"`+vecKID+`","typ":"sigilen-bridge-response+jws"}` {
 		t.Fatalf("protected header = %s", b64d(t, parts[0]))
 	}
 	if string(b64d(t, parts[1])) != `{"jti":"`+vecJTI+`","status":200,"body_sha256":"`+vecHash+`","iat":1796083200}` {
