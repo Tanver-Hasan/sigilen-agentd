@@ -99,3 +99,115 @@ jobs:
             echo "::error::Image reports '${got}', expected 'sigilen-agentd 0.0.0-ci'"
             exit 1
           fi
+
+  packaging:
+    name: Chart and Linux packages
+    needs: probe
+    if: needs.probe.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      # The versions release.yml uses.
+      - name: Install nfpm and helm
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/tools"
+          GOBIN="${tools}" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+          GOBIN="${tools}" go install helm.sh/helm/v3/cmd/helm@v3.19.0
+          echo "NFPM=${tools}/nfpm" >> "$GITHUB_ENV"
+          echo "HELM=${tools}/helm" >> "$GITHUB_ENV"
+
+      - name: Lint the packaging scripts
+        run: shellcheck packaging/linux/*.sh deploy/helm/test.sh
+
+      - name: Check the chart
+        run: deploy/helm/test.sh
+
+      - name: Build the deb and rpm, install and purge the deb
+        run: |
+          set -euo pipefail
+          stage="${RUNNER_TEMP}/stage"
+          out="${RUNNER_TEMP}/out"
+          mkdir -p "${stage}/licenses/sigilen-transport" "${out}"
+          CGO_ENABLED=0 go build -o "${stage}/sigilen-agentd" ./cmd/sigilen-agentd
+          # A stand-in: this job tests the packaging, not the transport.
+          cp "${stage}/sigilen-agentd" "${stage}/sigilen-transport"
+          cp LICENSE THIRD_PARTY_NOTICES "${stage}/"
+          cp third_party/transport/LICENSE "${stage}/licenses/sigilen-transport/"
+          packaging/linux/build.sh 0.0.0-ci amd64 "${stage}" "${out}"
+          sudo dpkg -i "${out}/sigilen-agentd_0.0.0-ci_linux_amd64.deb"
+          systemd-analyze verify /usr/lib/systemd/system/sigilen-agentd.service
+          if systemctl is-enabled --quiet sigilen-agentd || systemctl is-active --quiet sigilen-agentd; then
+            echo "::error::The package enabled or started the service before enrollment"
+            exit 1
+          fi
+          test "$(sudo stat -c '%U %a' /var/lib/sigilen-agentd)" = "sigilen-agentd 700"
+          sudo dpkg --remove sigilen-agentd
+          sudo test -d /var/lib/sigilen-agentd
+          sudo dpkg --purge sigilen-agentd
+          if sudo test -e /var/lib/sigilen-agentd; then
+            echo "::error::Purging the package kept the state folder"
+            exit 1
+          fi
+
+  windows:
+    name: Windows service
+    needs: probe
+    if: needs.probe.outputs.ok == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go test (service code)
+        run: go test ./internal/winsvc ./cmd/sigilen-agentd
+
+      # Windows PowerShell 5.1, which every Windows Server has.
+      - name: Install, start, stop and remove the service
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = "$env:ProgramFiles\sigilen-agentd"
+          $data = "$env:ProgramData\sigilen-agentd"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $env:CGO_ENABLED = '0'
+          go build -o "$dir\sigilen-agentd.exe" ./cmd/sigilen-agentd
+          if ($LASTEXITCODE -ne 0) { throw 'go build failed' }
+          # A stand-in: this job tests the service, not the transport.
+          Copy-Item "$dir\sigilen-agentd.exe" "$dir\sigilen-transport.exe"
+          Copy-Item packaging\windows\*.ps1 $dir
+
+          & "$dir\install-service.ps1"
+          if ((Get-Service sigilen-agentd).Status -ne 'Stopped') { throw 'started before enrollment' }
+
+          # An enrollment nobody answers for: the agent runs without its control plane.
+          '{"connector_id":"conn_ci","tunnel_token":"ci","agent_token":"ci","control_plane":"http://127.0.0.1:9"}' |
+            Set-Content -Encoding ascii "$data\state.json"
+          & "$dir\install-service.ps1"
+          Start-Sleep -Seconds 5
+          & "$dir\sigilen-agentd.exe" status --live --state "$data\state.json"
+          $live = $LASTEXITCODE
+          Get-Content "$data\agent.log"
+          if ($live -ne 0) { throw "status --live exited $live" }
+
+          Stop-Service sigilen-agentd
+          if (-not (Select-String -Quiet -SimpleMatch '"event":"agentd_stopped"' "$data\agent.log")) { throw 'no clean stop' }
+          if (Get-Process sigilen-transport -ErrorAction SilentlyContinue) { throw 'the transport outlived the service' }
+
+          & "$dir\uninstall-service.ps1" -Purge
+          if (Get-Service sigilen-agentd -ErrorAction SilentlyContinue) { throw 'the service is still there' }
+          if (Test-Path $data) { throw 'the state folder is still there' }

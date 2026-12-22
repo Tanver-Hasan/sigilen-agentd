@@ -7,15 +7,24 @@
 #     packed with the pinned, checksum-verified connector transport
 #     (third_party/transport/), LICENSE, THIRD_PARTY_NOTICES and licenses/
 #     into sigilen-agentd_<version>_<os>_<arch>.tar.gz (.zip for Windows)
-#     plus SHA256SUMS, signed with cosign keyless (SHA256SUMS.sigstore.json)
-#     and covered by a GitHub build-provenance attestation
+#     (the Windows one also holds the service scripts of packaging/windows/)
+#   - the same binaries as deb and rpm packages for linux/amd64 and
+#     linux/arm64 (packaging/linux/), sigilen-agentd_<version>_linux_<arch>.deb
+#     and .rpm
+#   - an SPDX SBOM for each os/arch, sigilen-agentd_<version>_<os>_<arch>.spdx.json
+#   - the Helm chart (deploy/helm/), sigilen-agentd_<version>_chart.tgz
+#   - SHA256SUMS over all of these files, signed with cosign keyless
+#     (SHA256SUMS.sigstore.json) and covered by a GitHub build-provenance
+#     attestation
 #   - image ghcr.io/<owner>/sigilen-agentd (linux/amd64 + linux/arm64),
 #     tagged <version> and sha-<commit>, signed by digest with cosign keyless,
 #     with an SPDX SBOM attached as a cosign keyless attestation (type
 #     spdxjson), a GitHub build-provenance attestation pushed to the registry,
 #     and BuildKit's own SBOM and provenance in the image index
-#   - a GitHub release for the tag with the archives, SHA256SUMS, its Sigstore
-#     bundle and the image SBOM
+#   - the chart as the OCI artifact ghcr.io/<owner>/charts/sigilen-agentd:<version>,
+#     signed by digest with cosign keyless, with a build-provenance attestation
+#   - a GitHub release for the tag with the archives, packages, SBOMs, chart,
+#     SHA256SUMS, its Sigstore bundle and the image SBOM
 # <owner> is github.repository_owner lowercased (GHCR names are lowercase).
 # The latest image tag moves only for a version without a pre-release suffix.
 #
@@ -65,6 +74,7 @@ jobs:
       prerelease: ${{ steps.meta.outputs.prerelease }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
       image: ${{ steps.meta.outputs.image }}
+      charts: ${{ steps.meta.outputs.charts }}
     steps:
       - id: meta
         env:
@@ -106,6 +116,7 @@ jobs:
             echo "prerelease=${prerelease}"
             echo "dry_run=${dry_run}"
             echo "image=ghcr.io/${owner_lc}/sigilen-agentd"
+            echo "charts=ghcr.io/${owner_lc}/charts"
           } >> "$GITHUB_OUTPUT"
           echo "version=${version} prerelease=${prerelease} dry_run=${dry_run}"
 
@@ -149,7 +160,7 @@ jobs:
     name: Build binaries
     needs: [meta, test]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -232,6 +243,9 @@ jobs:
             chmod 0755 "${stage}/sigilen-agentd${exe}" "${stage}/sigilen-transport${exe}"
             cp LICENSE THIRD_PARTY_NOTICES "${stage}/"
             cp third_party/transport/LICENSE "${stage}/licenses/sigilen-transport/LICENSE"
+            if [ "${os}" = "windows" ]; then
+              cp packaging/windows/install-service.ps1 packaging/windows/uninstall-service.ps1 "${stage}/"
+            fi
             # Reproducible archives: fixed order, owner and timestamps.
             find "${stage}" -exec touch -h -d "@${SOURCE_DATE_EPOCH}" {} +
             if [ "${os}" = "windows" ]; then
@@ -241,7 +255,75 @@ jobs:
                 -C "${build}/stage" -cf - "${name}" | gzip -n -9 > "${out}/${name}.tar.gz"
             fi
           done
-          cd "${out}"
+
+      # Build tools at a pinned version; the Go checksum database verifies
+      # their source. They are not dependencies of the module.
+      - name: Install nfpm and helm
+        run: |
+          set -euo pipefail
+          tools="${RUNNER_TEMP}/tools"
+          GOBIN="${tools}" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.43.4
+          GOBIN="${tools}" go install helm.sh/helm/v3/cmd/helm@v3.19.0
+          echo "NFPM=${tools}/nfpm" >> "$GITHUB_ENV"
+          echo "HELM=${tools}/helm" >> "$GITHUB_ENV"
+
+      - name: Build the deb and rpm packages
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
+          for arch in amd64 arm64; do
+            packaging/linux/build.sh "${VERSION}" "${arch}" \
+              "build/stage/sigilen-agentd_${VERSION}_linux_${arch}" dist
+          done
+
+      - name: Check and package the Helm chart
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          deploy/helm/test.sh
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          tmp="$(mktemp -d)"
+          "${HELM}" package deploy/helm/sigilen-agentd --version "${VERSION}" --app-version "${VERSION}" --destination "${tmp}"
+          # helm stamps the build time; packed again with fixed timestamps.
+          tar -xzf "${tmp}/sigilen-agentd-${VERSION}.tgz" -C "${tmp}"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH}" \
+            -C "${tmp}" -cf - sigilen-agentd | gzip -n -9 > "dist/sigilen-agentd_${VERSION}_chart.tgz"
+          "${HELM}" show chart "dist/sigilen-agentd_${VERSION}_chart.tgz"
+
+      - name: Download syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+
+      # One SBOM for each os/arch. The deb and rpm hold the same binaries as
+      # the Linux archive.
+      - name: Generate the SBOMs of the archives and packages (SPDX)
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          for target in linux_amd64 linux_arm64 windows_amd64; do
+            name="sigilen-agentd_${VERSION}_${target}"
+            "${SYFT}" scan "dir:build/stage/${name}" --source-name "${name}" --source-version "${VERSION}" \
+              --output "spdx-json=dist/${name}.spdx.json"
+            # Both binaries' Go modules must be in it.
+            for path in sigilen-agentd sigilen-transport; do
+              jq -e --arg p "${path}" '[.packages[] | select((.sourceInfo // "") | contains($p))] | length > 0' \
+                "dist/${name}.spdx.json" > /dev/null || {
+                echo "::error::${name}.spdx.json lists nothing for ${path}"
+                exit 1
+              }
+            done
+          done
+
+      - name: Write SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
           sha256sum sigilen-agentd_* > SHA256SUMS
           cat SHA256SUMS
 
@@ -272,6 +354,38 @@ jobs:
             echo "::error::doctor did not find sigilen-transport beside sigilen-agentd"
             exit 1
           }
+
+      - name: Smoke-test the package for this runner
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          arch="$(go env GOARCH)"
+          sudo dpkg -i "dist/sigilen-agentd_${VERSION}_linux_${arch}.deb"
+          got="$(sigilen-agentd version)"
+          if [ "${got}" != "sigilen-agentd ${VERSION}" ]; then
+            echo "::error::Installed agent reports '${got}', expected 'sigilen-agentd ${VERSION}'"
+            exit 1
+          fi
+          if systemctl is-enabled --quiet sigilen-agentd || systemctl is-active --quiet sigilen-agentd; then
+            echo "::error::The package enabled or started the service before enrollment"
+            exit 1
+          fi
+          report="$(sigilen-agentd doctor --state /nonexistent/state.json || true)"
+          printf '%s\n' "${report}" | grep '^transport ' | grep -q 'bundled beside sigilen-agentd' || {
+            echo "::error::doctor did not find the packaged sigilen-transport"
+            exit 1
+          }
+          sudo dpkg --remove sigilen-agentd
+          if ! sudo test -d /var/lib/sigilen-agentd; then
+            echo "::error::Removing the package deleted the state folder"
+            exit 1
+          fi
+          sudo dpkg --purge sigilen-agentd
+          if sudo test -e /var/lib/sigilen-agentd; then
+            echo "::error::Purging the package kept the state folder"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
@@ -443,9 +557,101 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  chart:
+    name: Publish signed chart
+    needs: [meta, binaries, image]
+    if: needs.meta.outputs.dry_run == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      # Only for setup-go's version file.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Install helm
+        run: |
+          set -euo pipefail
+          GOBIN="${RUNNER_TEMP}/tools" go install helm.sh/helm/v3/cmd/helm@v3.19.0
+          echo "HELM=${RUNNER_TEMP}/tools/helm" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: agentd-binaries
+          path: dist
+
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+
+      # helm and cosign both read the credentials it stores.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the chart
+        id: push
+        env:
+          CHARTS: ${{ needs.meta.outputs.charts }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check --ignore-missing SHA256SUMS)
+          "${HELM}" push "dist/sigilen-agentd_${VERSION}_chart.tgz" "oci://${CHARTS}" 2>&1 | tee push.log
+          digest="$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' push.log)"
+          if [ -z "${digest}" ]; then
+            echo "::error::helm push reported no digest"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the chart by digest (cosign keyless)
+        env:
+          CHART: ${{ needs.meta.outputs.charts }}/sigilen-agentd
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes "${CHART}@${DIGEST}"
+
+      - name: Attest build provenance for the chart
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ needs.meta.outputs.charts }}/sigilen-agentd
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Verify the chart signature and provenance
+        env:
+          CHART: ${{ needs.meta.outputs.charts }}/sigilen-agentd
+          DIGEST: ${{ steps.push.outputs.digest }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cosign verify "${CHART}@${DIGEST}" \
+            --certificate-identity "${SERVER_URL}/${WORKFLOW_REF}" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          gh attestation verify "oci://${CHART}@${DIGEST}" --repo "${REPO}" > /dev/null
+          echo "Signature and provenance verified for ${CHART}@${DIGEST}"
+
   release:
     name: Publish GitHub release
-    needs: [meta, binaries, image]
+    needs: [meta, binaries, image, chart]
     if: needs.meta.outputs.dry_run == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -474,7 +680,13 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS
-          for f in "sigilen-agentd_${VERSION}_linux_amd64.tar.gz" "sigilen-agentd_${VERSION}_linux_arm64.tar.gz" "sigilen-agentd_${VERSION}_windows_amd64.zip"; do
+          files=("sigilen-agentd_${VERSION}_windows_amd64.zip" "sigilen-agentd_${VERSION}_windows_amd64.spdx.json" "sigilen-agentd_${VERSION}_chart.tgz")
+          for arch in amd64 arm64; do
+            for ext in tar.gz deb rpm spdx.json; do
+              files+=("sigilen-agentd_${VERSION}_linux_${arch}.${ext}")
+            done
+          done
+          for f in "${files[@]}"; do
             if [ ! -f "${f}" ]; then
               echo "::error::Missing ${f}"
               exit 1
@@ -493,12 +705,12 @@ jobs:
             --certificate-identity "${SERVER_URL}/${WORKFLOW_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
-      - name: Attest build provenance for the archives
+      - name: Attest build provenance for the archives, packages, SBOMs and chart
         uses: actions/attest-build-provenance@v4
         with:
           subject-checksums: dist/SHA256SUMS
 
-      - name: Verify the archives' provenance
+      - name: Verify the files' provenance
         working-directory: dist
         env:
           VERSION: ${{ needs.meta.outputs.version }}
@@ -509,7 +721,7 @@ jobs:
           for f in sigilen-agentd_"${VERSION}"_*; do
             gh attestation verify "${f}" --repo "${REPO}" > /dev/null
           done
-          echo "Provenance verified for every archive"
+          echo "Provenance verified for every file"
 
       - name: Create the GitHub release
         env:
@@ -520,6 +732,8 @@ jobs:
           PRERELEASE: ${{ needs.meta.outputs.prerelease }}
           IMAGE: ${{ needs.meta.outputs.image }}
           IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+          CHART: ${{ needs.meta.outputs.charts }}/sigilen-agentd
+          CHART_DIGEST: ${{ needs.chart.outputs.digest }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
@@ -534,9 +748,14 @@ jobs:
             echo
             echo "Image: \`${IMAGE}:${VERSION}\` (\`${IMAGE}@${IMAGE_DIGEST}\`), linux/amd64 and linux/arm64."
             echo
+            echo "Helm chart: \`oci://${CHART}\` version \`${VERSION}\` (\`${CHART_DIGEST}\`)."
+            echo
             echo "Each archive below holds sigilen-agentd, the connector transport sigilen-transport,"
             echo "LICENSE, THIRD_PARTY_NOTICES and licenses/. Keep the files together; there is nothing"
             echo "else to install. The transport is a third-party component: see THIRD_PARTY_NOTICES."
+            echo "The deb and rpm packages install the same files and a systemd unit, which is not started"
+            echo "before the host is enrolled. The Windows archive also holds install-service.ps1."
+            echo "Each .spdx.json file is the SBOM of the archive and packages for that system."
             echo
             echo "### Verify the image"
             echo
@@ -550,9 +769,17 @@ jobs:
             echo "gh attestation verify oci://${IMAGE}@${IMAGE_DIGEST} --repo ${REPO}"
             echo '```'
             echo
-            echo "### Verify the archives"
+            echo "### Verify the chart"
             echo
-            echo "Download the archive you need with SHA256SUMS and SHA256SUMS.sigstore.json, then:"
+            echo '```sh'
+            echo "cosign verify ${CHART}@${CHART_DIGEST} \\"
+            echo "  --certificate-identity ${identity} \\"
+            echo "  --certificate-oidc-issuer ${issuer}"
+            echo '```'
+            echo
+            echo "### Verify the archives and packages"
+            echo
+            echo "Download the file you need with SHA256SUMS and SHA256SUMS.sigstore.json, then:"
             echo
             echo '```sh'
             echo "cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \\"
