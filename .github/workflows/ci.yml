@@ -241,7 +241,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
           icacls "$data\certs\ca.pem" /grant "*$($other.SID.Value):F" | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
+          $audited = Get-Acl $data -Audit
+          $audited.AddAuditRule((New-Object Security.AccessControl.FileSystemAuditRule 'Everyone', 'Write', 'Failure'))
+          Set-Acl $data $audited
           & "$dir\install-service.ps1"
+          if ((Get-Acl $data -Audit).Audit.Count -ne 1) { throw 'the audit rule is gone' }
           if ((Get-Service sigilen-agentd).Status -ne 'Stopped') { throw 'started before enrollment' }
           if ((Get-Service sigilen-agentd).StartType -ne 'Manual') { throw 'would start at boot before enrollment' }
           foreach ($path in @($data, "$data\bridge.json", "$data\certs", "$data\certs\ca.pem")) {

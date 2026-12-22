@@ -93,7 +93,8 @@ try {
 }
 $sidType = [Security.Principal.SecurityIdentifier]
 $readOnly = [int]([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize')
-$takeControl = [int]([Security.AccessControl.FileSystemRights]'ChangePermissions, TakeOwnership')
+# 0x10000000 is GENERIC_ALL, which has no name in FileSystemRights.
+$takeControl = [int]([Security.AccessControl.FileSystemRights]'ChangePermissions, TakeOwnership') -bor 0x10000000
 
 # Changing permissions through a junction or link would change its target.
 function Assert-Own {
@@ -150,10 +151,16 @@ if (Test-Path -LiteralPath $StateDir) {
     New-Item -ItemType Directory -Path $StateDir | Out-Null
 }
 # Owner and permissions are replaced in one step: nothing the folder or its
-# parent allowed or denied before applies in between or afterwards.
+# parent allowed or denied before applies in between or afterwards. Not Set-Acl:
+# it would also clear the folder's audit rules.
 $acl = New-Object Security.AccessControl.DirectorySecurity
-$acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
-Set-Acl -LiteralPath $StateDir -AclObject $acl
+$acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)', [Security.AccessControl.AccessControlSections]'Owner, Access')
+$folder = New-Object IO.DirectoryInfo $StateDir
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    [IO.FileSystemAclExtensions]::SetAccessControl($folder, $acl)
+} else {
+    $folder.SetAccessControl($acl)
+}
 Protect-Content $StateDir
 
 if ($task) {
