@@ -1,0 +1,14 @@
+apiVersion: v2
+name: sigilen-agentd
+description: Sigilen connector agent. Lets a Sigilen tenant reach private services from inside your cluster without an inbound firewall port.
+type: application
+# The release workflow sets both versions to the release's version. A chart
+# used from a source checkout needs image.tag or image.digest.
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/Tanver-Hasan/sigilen-agentd
+sources:
+  - https://github.com/Tanver-Hasan/sigilen-agentd
+annotations:
+  artifacthub.io/license: Apache-2.0

@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"os"
@@ -42,7 +43,8 @@ import (
 )
 
 // version is overridden at release build time with -ldflags "-X main.version=<semver>".
-var version = "0.1.0"
+// Any other build reports a development version (see developmentVersion).
+var version = devVersion
 
 func main() {
 	log.SetPrefix("sigilen-agentd: ")
@@ -75,6 +77,8 @@ func main() {
 		err = cmdEvents(os.Args[2:], os.Stdout)
 	case "directory":
 		err = cmdDirectory(os.Args[2:], os.Stdout)
+	case "service":
+		err = cmdService(os.Args[2:])
 	case "bridge":
 		err = cmdBridge(os.Args[2:], os.Stdout)
 	case "config":
@@ -116,7 +120,7 @@ func usage() {
 const usageText = `sigilen-agentd — Sigilen customer-network connector
 
 Usage:
-  sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>]
+  sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>] [--skip-if-enrolled]
   sigilen-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
   sigilen-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
                         [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
@@ -137,6 +141,7 @@ Usage:
                         [--groups none|direct|nested] [--attributes a,b] [--json]
   sigilen-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]
   sigilen-agentd config show [--bridge-config <path>] [--state <path>]
+  sigilen-agentd service run --log-file <path> [run flags]   (Windows service manager only)
   sigilen-agentd version
 
 The connector transport (sigilen-transport) ships beside sigilen-agentd in
@@ -149,8 +154,20 @@ func cmdEnroll(args []string) error {
 	codeFile := fs.String("code-file", "", "read the enrollment code from this file; - reads standard input")
 	controlPlane := fs.String("control-plane", os.Getenv("SIGILEN_CONTROL_PLANE"), "control plane base URL")
 	statePath := fs.String("state", "", "state file path (default ~/.sigilen-agentd/state.json)")
+	skipIfEnrolled := fs.Bool("skip-if-enrolled", false, "do nothing and succeed when the state file already holds an enrollment (for init containers and configuration management)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	path, err := statePathOrDefault(*statePath)
+	if err != nil {
+		return err
+	}
+	if *skipIfEnrolled {
+		// Before the code is read: it is single-use, and its file may be gone.
+		done, err := alreadyEnrolled(path, *controlPlane, os.Stdout)
+		if done || err != nil {
+			return err
+		}
 	}
 	code, err := resolveToken(*codeFlag, *codeFile, os.Stdin)
 	if err != nil {
@@ -159,13 +176,27 @@ func cmdEnroll(args []string) error {
 	if *controlPlane == "" {
 		return fmt.Errorf("--control-plane is required (or set SIGILEN_CONTROL_PLANE)")
 	}
-	path, err := statePathOrDefault(*statePath)
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	return enrollAndSave(ctx, *controlPlane, code, path, os.Stdout)
+}
+
+// alreadyEnrolled reports whether path holds a usable enrollment. Only a
+// missing file means "not enrolled": an unreadable, incomplete or too open
+// one is an error, never a reason to spend a code and replace it.
+func alreadyEnrolled(path, controlPlane string, out io.Writer) (bool, error) {
+	state, err := config.Load(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprintf(out, "already enrolled as connector %s; nothing to do\n", state.ConnectorID)
+	if controlPlane != "" && strings.TrimRight(controlPlane, "/") != strings.TrimRight(state.ControlPlane, "/") {
+		fmt.Fprintln(out, "warning: --control-plane differs from the enrolled one, which stays in use; enroll again to change it")
+	}
+	return true, nil
 }
 
 // enrollAndSave exchanges the enrollment code and writes the state file. The
@@ -194,6 +225,14 @@ func enrollAndSave(ctx context.Context, controlPlane, code, path string, out io.
 }
 
 func cmdRun(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runAgent(ctx, args, os.Stderr)
+}
+
+// runAgent is the run command: it runs until ctx is cancelled (a stop the
+// operator asked for) and logs to logOut.
+func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path")
 	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else sigilen-transport beside sigilen-agentd, else on PATH)")
@@ -229,9 +268,6 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	// The status registry is the single source of truth for status, the
 	// status listener and the support bundle.
 	reg := status.New(status.Config{
@@ -243,7 +279,7 @@ func cmdRun(args []string) error {
 
 	// Structured JSON logs from here on; the standard logger routes through
 	// it, and every event also lands (allow-listed) in the event ring.
-	slog.SetDefault(slog.New(reg.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))))
+	slog.SetDefault(slog.New(reg.LogHandler(slog.NewJSONHandler(logOut, &slog.HandlerOptions{Level: level}))))
 
 	// Liveness: each long-running loop ticks the registry; /healthz and
 	// "status --live" fail when one stops (status.LivenessFactor intervals).

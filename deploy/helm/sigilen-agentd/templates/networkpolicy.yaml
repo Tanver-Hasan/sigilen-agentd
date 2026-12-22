@@ -1,0 +1,27 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sigilen-agentd.fullname" . }}
+  labels:
+    {{- include "sigilen-agentd.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "sigilen-agentd.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  # The agent only dials out.
+  ingress: []
+  egress:
+    - ports: # DNS
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - ports: # control plane and tenant issuer
+        - { protocol: TCP, port: 443 }
+    - ports: # connector network
+        - { protocol: UDP, port: 7844 }
+        - { protocol: TCP, port: 7844 }
+    {{- with .Values.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

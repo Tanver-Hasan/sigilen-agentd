@@ -365,3 +365,27 @@ The route allow-list says which upstreams on the customer network Sigilen may re
 - `internal/routeproxy/routeproxy_test.go`: a listed route is forwarded (plain and verified TLS; an untrusted certificate gives 502); a `first_party` route is matched like any other; an unlisted host, a wrong port, a wrong or unknown scheme, CONNECT and upgrades are refused with 403; a missing, stale (clock and file age) or unreadable list refuses everything; Host spoofs and malformed authorities are refused, and an absolute-form request line wins over the Host header; a route back to the proxy is refused; unusable upstreams are never matched; the dial is pinned; hop-by-hop and `Proxy-*` headers are stripped both ways; a redirect is not followed; non-loopback listen addresses are refused; logs hold no Authorization value, cookie, path, query or caller Host; refusal logs are rate limited.
 - `internal/allowlist/freshness_test.go`: the sync time moves only on a confirmed list; it survives a 5xx; after a restart it is the file time; a future file time and a list emptied to deny all count as never confirmed.
 - `internal/status/status_test.go`, `internal/healthreport/healthreport_test.go`, `internal/console/pages_test.go`, `cmd/sigilen-agentd/status_cmd_test.go`, `cmd/sigilen-agentd/routeproxy_cmd_test.go`.
+
+## T16. Another local account changes what the packaged service runs, or an installed package weakens the host
+
+**Severity:** high · **Status:** mitigated
+
+The Windows service runs as LocalSystem, and the packages and the chart decide which account runs the agent and what it can reach. A program or state folder that another user can write would run that user's code or configuration with the service's rights. A release file changed on the way would do the same.
+
+### Controls
+
+- The Windows script refuses to install from outside Program Files, refuses a state folder that an ordinary user created, and restricts that folder to SYSTEM and Administrators. The service keeps only `SeChangeNotifyPrivilege`. (`packaging/windows/install-service.ps1`)
+- The Linux unit runs as its own account with no capabilities, a read-only system, a system call filter and one writable folder. The package never starts the service before the host is enrolled, and removing it keeps the credentials unless it is purged. (`packaging/linux/`)
+- The chart meets the `restricted` Pod Security Standard, mounts no service account token, exposes no port, and shows the enrollment code to the init container only. (`deploy/helm/sigilen-agentd`)
+- `enroll --skip-if-enrolled` never replaces a state file that exists but is damaged or readable by others. (`cmd/sigilen-agentd/main.go`)
+- Every archive, package, SBOM and the chart is listed in the signed `SHA256SUMS` and has a provenance attestation; the image and the chart are signed by digest. (`.github/workflows/release.yml`)
+
+### Gaps
+
+- LocalSystem can still read every file on the host. A virtual service account would be narrower, but the owner-only access list does not cover it yet.
+- The deb and rpm carry no GPG signature and the Windows files no Authenticode signature, so package managers and Windows do not check them by themselves.
+- With `enrollment.perReplica`, the init container of each replica can read every unused code in the Secret.
+
+### Tests
+
+- `internal/winsvc/winsvc_windows_test.go`, `cmd/sigilen-agentd/service_cmd_test.go`, `cmd/sigilen-agentd/enroll_skip_test.go`, `deploy/helm/test.sh`, and the `packaging` and `windows` jobs of `.github/workflows/ci.yml`.

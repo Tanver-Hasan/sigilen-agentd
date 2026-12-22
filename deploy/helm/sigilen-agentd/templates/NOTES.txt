@@ -1,0 +1,10 @@
+sigilen-agentd {{ .Values.image.tag | default .Chart.AppVersion }}: {{ .Values.replicas }} replica(s).
+
+The connector id each pod enrolled as:
+  kubectl -n {{ .Release.Namespace }} logs {{ include "sigilen-agentd.fullname" . }}-0 -c enroll
+
+Health:
+  kubectl -n {{ .Release.Namespace }} exec {{ include "sigilen-agentd.fullname" . }}-0 -- sigilen-agentd status
+
+Removing the release keeps the claims state-{{ include "sigilen-agentd.fullname" . }}-<n>, which
+hold the connector's credentials. Delete them only to enroll again.

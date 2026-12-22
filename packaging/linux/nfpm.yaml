@@ -1,0 +1,77 @@
+# Linux packages (deb and rpm), built by packaging/linux/build.sh with nfpm.
+# nfpm is a build tool of the release workflow, not a dependency of the
+# module. ${...} comes from build.sh.
+name: sigilen-agentd
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: "1"
+section: net
+priority: optional
+maintainer: Sigilen <https://github.com/Tanver-Hasan/sigilen-agentd/issues>
+vendor: Sigilen
+homepage: https://github.com/Tanver-Hasan/sigilen-agentd
+license: Apache-2.0
+description: |-
+  Sigilen connector agent
+  Runs inside your network and lets a Sigilen tenant reach private services
+  without opening an inbound firewall port.
+umask: 0o022
+
+contents:
+  # The transport is found beside the agent's real path, through the link.
+  - src: ${STAGE}/sigilen-agentd
+    dst: /usr/lib/sigilen-agentd/sigilen-agentd
+    expand: true
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/sigilen-transport
+    dst: /usr/lib/sigilen-agentd/sigilen-transport
+    expand: true
+    file_info: { mode: 0755 }
+  - src: /usr/lib/sigilen-agentd/sigilen-agentd
+    dst: /usr/bin/sigilen-agentd
+    type: symlink
+  - src: packaging/linux/sigilen-agentd.service
+    dst: /usr/lib/systemd/system/sigilen-agentd.service
+    file_info: { mode: 0644 }
+  - dst: /etc/sigilen-agentd
+    type: dir
+    file_info: { mode: 0750 }
+  # root only: it may hold a proxy password. systemd reads it as root.
+  - src: packaging/linux/agent.env
+    dst: /etc/sigilen-agentd/agent.env
+    type: config|noreplace
+    file_info: { mode: 0600 }
+  - src: ${STAGE}/THIRD_PARTY_NOTICES
+    dst: /usr/share/doc/sigilen-agentd/THIRD_PARTY_NOTICES
+    expand: true
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/LICENSE
+    dst: /usr/share/doc/sigilen-agentd/copyright
+    expand: true
+    file_info: { mode: 0644 }
+  - src: ${STAGE}/licenses/sigilen-transport/LICENSE
+    dst: /usr/share/doc/sigilen-agentd/licenses/sigilen-transport/LICENSE
+    expand: true
+    file_info: { mode: 0644 }
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh
+  postremove: packaging/linux/postremove.sh
+
+overrides:
+  deb:
+    depends: [passwd]
+    recommends: [ca-certificates]
+  rpm:
+    depends: [shadow-utils]
+    recommends: [ca-certificates]
+
+deb:
+  compression: gzip
+rpm:
+  group: System Environment/Daemons
+  summary: Sigilen connector agent
+  buildhost: sigilen-agentd # not the build machine's name, so a rebuild is byte-identical

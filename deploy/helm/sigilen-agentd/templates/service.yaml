@@ -1,0 +1,12 @@
+# The headless Service a StatefulSet names. The agent listens on loopback
+# addresses only, so it has no ports.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "sigilen-agentd.fullname" . }}
+  labels:
+    {{- include "sigilen-agentd.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "sigilen-agentd.selectorLabels" . | nindent 4 }}

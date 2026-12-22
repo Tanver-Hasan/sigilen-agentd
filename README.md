@@ -15,7 +15,7 @@ The source is public so that you can read exactly what runs in your network.
 
 - [How it works](#how-it-works)
 - [Status](#status)
-- [Install](#install) ([Windows](#install-on-windows), [Linux](#install-on-linux), [Docker](#quick-start-docker))
+- [Install](#install) ([Windows](#install-on-windows), [Debian, Ubuntu and RHEL](#install-on-debian-ubuntu-or-rhel), [other Linux](#install-on-linux-from-the-archive), [Kubernetes](#install-on-kubernetes), [Docker](#quick-start-docker))
 - [Network requirements](#network-requirements)
 - [Command reference](#command-reference)
 - [Environment variables](#environment-variables)
@@ -143,15 +143,18 @@ Never sent: directory passwords in readable form, the directory service account'
 
 ## Status
 
-Pre-release. No tagged release has been published yet. Until the first release, build from source.
+Before 1.0: only the latest release receives fixes. Releases are on the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page. The deb and rpm packages, the Helm chart and the Windows service are part of releases from 0.1.2.
 
 ## Install
 
-Release artifacts (from the first tagged release):
+Release artifacts:
 
 | Artifact | Where |
 | --- | --- |
 | Container image (linux/amd64, linux/arm64) | `ghcr.io/tanver-hasan/sigilen-agentd:<version>` |
+| Packages for Debian and Ubuntu (`.deb`) and RHEL and compatible (`.rpm`), amd64 and arm64 | the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page |
+| Helm chart | `oci://ghcr.io/tanver-hasan/charts/sigilen-agentd`, and as `sigilen-agentd_<version>_chart.tgz` on the Releases page |
+| SBOMs (SPDX), one for each operating system and architecture and one for the image | the Releases page |
 | Archives for Linux (amd64, arm64; `.tar.gz`) and Windows (amd64; `.zip`), with `SHA256SUMS` and its signature bundle `SHA256SUMS.sigstore.json` | the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page |
 
 Each archive holds one folder, `sigilen-agentd_<version>_<os>_<arch>/`, with everything the agent needs: `sigilen-agentd`, the connector transport `sigilen-transport` (`.exe` on Windows), `LICENSE`, `THIRD_PARTY_NOTICES` and the licences of the bundled components under `licenses/`. Keep `sigilen-transport` in the same folder as `sigilen-agentd`; the agent finds it there. There is nothing else to install.
@@ -210,15 +213,14 @@ Run these in an elevated PowerShell window. `<version>` is a release version suc
 
    The second command also tests the connection, the certificate, the service account and the lockout policy of your directory.
 
-6. **Run it at startup.** There is no Windows service yet, so register a Scheduled Task that runs as `SYSTEM`. Leave out `--bridge-config` and its path if you have no directory.
+6. **Install the service.** The archive holds the script. It creates the Windows service `sigilen-agentd`, restricts the state folder to SYSTEM and Administrators, and starts the service because the host is enrolled. Leave out `-BridgeConfig` and its path if you have no directory.
 
    ```powershell
-   $action  = New-ScheduledTaskAction -Execute "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" -Argument 'run --state "C:\ProgramData\sigilen-agentd\state.json" --bridge-config "C:\ProgramData\sigilen-agentd\bridge.json"' -WorkingDirectory "C:\Program Files\sigilen-agentd"
-   $trigger = New-ScheduledTaskTrigger -AtStartup
-   $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-   Register-ScheduledTask -TaskName "sigilen-agentd" -Action $action -Trigger $trigger -Settings $settings -User "SYSTEM" -RunLevel Highest
-   Start-ScheduledTask -TaskName "sigilen-agentd"
+   Unblock-File .\*.ps1
+   powershell -ExecutionPolicy Bypass -File .\install-service.ps1 -BridgeConfig C:\ProgramData\sigilen-agentd\bridge.json
    ```
+
+   If you ran an earlier version from a Scheduled Task, add `-ReplaceScheduledTask`: the script removes the task and keeps the state folder. Run the script again to change the bridge config's path.
 
 7. **Check it.** The overall line should read `ok`, and the connector should show as Operational in the Sigilen console within a minute.
 
@@ -228,7 +230,52 @@ Run these in an elevated PowerShell window. `<version>` is a release version suc
 
 More on file permissions and probes is under [Windows notes](#windows-notes).
 
-### Install on Linux
+### Install on Debian, Ubuntu or RHEL
+
+The package installs the agent and its transport under `/usr/lib/sigilen-agentd` (with `sigilen-agentd` on `PATH`), a hardened systemd unit, the account `sigilen-agentd`, the state folder `/var/lib/sigilen-agentd` and the settings file `/etc/sigilen-agentd/agent.env`. It does not enable or start the service: the host must be enrolled first. `<arch>` is `amd64` or `arm64`.
+
+1. **Download, check and install the package.** Get the `.deb` or `.rpm` and `SHA256SUMS` from the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page (see [Verify a release](#verify-a-release) to also check the signature):
+
+   ```sh
+   sha256sum --ignore-missing -c SHA256SUMS
+   sudo apt-get install ./sigilen-agentd_<version>_linux_<arch>.deb   # Debian, Ubuntu
+   sudo dnf install ./sigilen-agentd_<version>_linux_<arch>.rpm       # RHEL and compatible
+   ```
+
+   The packages carry no GPG signature of their own; the signed `SHA256SUMS` covers them. Sigilen does not host an apt or yum repository, so put the files in your own if you manage hosts that way.
+
+2. **Check the network and enroll.** Paste the enrollment code and press Enter, then Ctrl-D.
+
+   ```sh
+   sigilen-agentd doctor --control-plane https://api.sigilen.com
+   sudo -u sigilen-agentd sigilen-agentd enroll --code-file - \
+     --control-plane https://api.sigilen.com --state /var/lib/sigilen-agentd/state.json
+   ```
+
+3. **For a directory, add the bridge config.** Save a config like the example under [Bridge configuration reference](#bridge-configuration-reference) as `/etc/sigilen-agentd/bridge.json`, and the service account's password as `/etc/sigilen-agentd/bind.pw`. Then name the config in `/etc/sigilen-agentd/agent.env`:
+
+   ```sh
+   sudo chown sigilen-agentd:sigilen-agentd /etc/sigilen-agentd/bridge.json /etc/sigilen-agentd/bind.pw
+   sudo chmod 0600 /etc/sigilen-agentd/bridge.json /etc/sigilen-agentd/bind.pw
+   echo 'SIGILEN_BRIDGE_CONFIG=/etc/sigilen-agentd/bridge.json' | sudo tee -a /etc/sigilen-agentd/agent.env
+   sudo -u sigilen-agentd sigilen-agentd doctor \
+     --state /var/lib/sigilen-agentd/state.json --bridge-config /etc/sigilen-agentd/bridge.json
+   ```
+
+   A proxy (`HTTPS_PROXY`) and the other [environment variables](#environment-variables) go in the same file.
+
+4. **Start it and check it.**
+
+   ```sh
+   sudo systemctl enable --now sigilen-agentd
+   sudo -u sigilen-agentd sigilen-agentd status --state /var/lib/sigilen-agentd/state.json
+   ```
+
+If this host already runs the agent from the archive, the package uses the same account and state folder. Remove the unit you wrote (`/etc/systemd/system/sigilen-agentd.service`, which would hide the package's) and `/opt/sigilen-agentd`, run `sudo systemctl daemon-reload`, and restart the service.
+
+### Install on Linux from the archive
+
+Use this where the packages do not fit, for example on another distribution.
 
 `<arch>` is `amd64` or `arm64`.
 
@@ -306,6 +353,58 @@ More on file permissions and probes is under [Windows notes](#windows-notes).
    sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd status --state /var/lib/sigilen-agentd/state.json
    ```
 
+### Install on Kubernetes
+
+The Helm chart runs the agent as a StatefulSet with one volume for each pod. It needs Kubernetes 1.27 or later and a storage class whose volumes honour `fsGroup`.
+
+1. **Put the enrollment code in a Secret.** Read it from a file, so that it stays out of your shell history.
+
+   ```sh
+   kubectl create namespace sigilen-agentd
+   kubectl -n sigilen-agentd create secret generic sigilen-enrollment --from-file=code=./enrollment-code.txt
+   ```
+
+2. **Install the chart,** with the image pinned by the digest from the release notes (see [Verify a release](#verify-a-release)):
+
+   ```sh
+   helm install sigilen-agentd oci://ghcr.io/tanver-hasan/charts/sigilen-agentd --version <version> \
+     --namespace sigilen-agentd \
+     --set enrollment.existingSecret=sigilen-enrollment \
+     --set image.digest=sha256:<digest>
+   ```
+
+   An init container enrolls the agent (`enroll --skip-if-enrolled`) and does nothing at later starts, so a restart never needs the code again. Delete the Secret once the pod is ready. `controlPlane.url` sets another control plane; it is used at enrollment only.
+
+3. **Check it.** The first command also prints the connector id.
+
+   ```sh
+   kubectl -n sigilen-agentd logs sigilen-agentd-0 -c enroll
+   kubectl -n sigilen-agentd exec sigilen-agentd-0 -- sigilen-agentd status
+   ```
+
+**For a directory,** create a Secret with the bridge config (its `connector_id` is the one printed above), the bind password and the CA certificate, and name it in `bridge.existingSecret`. The files are mounted at `/etc/sigilen-agentd/bridge`, so the config refers to `/etc/sigilen-agentd/bridge/bind.pw`. The mounted files are readable by the pod's group, which `doctor` reports as a warning; only the agent runs in that group. After changing the Secret, run `kubectl rollout restart statefulset`.
+
+```sh
+kubectl -n sigilen-agentd create secret generic sigilen-bridge \
+  --from-file=bridge.json --from-file=bind.pw --from-file=ca.pem
+helm upgrade sigilen-agentd oci://ghcr.io/tanver-hasan/charts/sigilen-agentd --version <version> \
+  --namespace sigilen-agentd --reset-then-reuse-values --set bridge.existingSecret=sigilen-bridge
+```
+
+**Replicas.** Keep `replicas: 1` for one connector. An enrollment code enrolls one agent, and a second enrollment of the same connector replaces the first, so the chart refuses more replicas unless each has a connector of its own. For [several connectors](#several-connectors-for-one-directory), either install the chart once for each connector (which also lets you [update them one at a time](#staged-updates-and-rollback)), or set `replicas`, `enrollment.perReplica=true` and `bridge.perReplica=true`, and name the Secrets' keys after the pods: `sigilen-agentd-0`, `sigilen-agentd-1` for the codes and `sigilen-agentd-0.json`, `sigilen-agentd-1.json` for the bridge configs.
+
+What the chart sets, all in its `values.yaml`:
+
+| Setting | Default |
+| --- | --- |
+| Pod security | Not root (65532), read-only root filesystem, no capabilities, `RuntimeDefault` seccomp, no service account token. It meets the `restricted` Pod Security Standard. |
+| Liveness and startup probes | `sigilen-agentd status --live`: fails only when a loop is stuck. |
+| Readiness probe | `sigilen-agentd status`: fails while the agent is degraded or down. It gates rollouts; no traffic depends on it. |
+| `podDisruptionBudget` | On, `maxUnavailable: 1`; it never blocks a node drain. |
+| `topologySpreadConstraints` | Over zones and nodes, when possible. |
+| `networkPolicy.enabled` | Off. When on: no inbound traffic, and outbound to DNS, 443 and 7844 only. Add every private service and directory server the connector reaches to `networkPolicy.extraEgress`. |
+| `persistence` | 1 GiB, `ReadWriteOnce`. The claim is kept when you uninstall the chart. |
+
 ### After installing
 
 - **Connect a directory in the console.** In the Sigilen console open Directories, choose Connect a directory, pick this connector, and say which sign-in names belong to it. The console sets up the connection, lets you run a test, and then you turn sign-in on.
@@ -345,12 +444,15 @@ For a directory, mount the bridge config, the bind password file and the CA file
 
 ### Windows notes
 
-There is no Windows service yet; run the agent from a Scheduled Task (for example as `SYSTEM`, at startup). Keep its files in a folder of their own, such as `C:\ProgramData\sigilen-agentd`, and pass `--state C:\ProgramData\sigilen-agentd\state.json` (or set `SIGILEN_AGENTD_STATE`) to every command.
+The service `sigilen-agentd` runs as LocalSystem with every privilege removed except `SeChangeNotifyPrivilege`, starts automatically (delayed) once the host is enrolled, and is restarted by Windows after a crash or a failure. Stopping it is a clean stop, as with Ctrl-C. The service manager starts it as `sigilen-agentd service run --log-file <path> [run flags]`; that command does nothing when you type it yourself. The agent still works from a Scheduled Task that calls `run`. Keep its files in a folder of their own, such as `C:\ProgramData\sigilen-agentd`, and pass `--state C:\ProgramData\sigilen-agentd\state.json` (or set `SIGILEN_AGENTD_STATE`) to every command.
 
-- Enroll from an elevated prompt or as the task's account. The agent writes the state file, `bridge-hpke.key`, `bridge-response.key`, `status.token` and `console.token` with an access list for SYSTEM, Administrators and the account that wrote them only, whatever the folder allows, so an administrator can enroll and a `SYSTEM` task can run it.
+- Enroll from an elevated prompt or as the task's account. The agent writes the state file, `bridge-hpke.key`, `bridge-response.key`, `status.token` and `console.token` with an access list for SYSTEM, Administrators and the account that wrote them only, whatever the folder allows, so an administrator can enroll and the service, running as `SYSTEM`, can read it.
 - Restrict the bind password file yourself, for example `icacls C:\ProgramData\sigilen-agentd\bind.pw /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F`.
 - Run `sigilen-agentd doctor --state ... --bridge-config ...`: the `file_access:*` lines show who else can read each secret file and the `icacls` command that fixes it, and `ldap_lockout_policy` shows the domain's lockout threshold and the failure budget the bridge will use.
-- A Scheduled Task does not keep the agent's log output. See [Logs](#logs) for a way to keep it in a file.
+- The service logs to `C:\ProgramData\sigilen-agentd\agent.log` (see [Logs](#logs)). A service that does not start leaves the reason there.
+- `install-service.ps1` refuses to run from outside `Program Files`, where other users could replace a program that runs as SYSTEM.
+- The state folder is the agent's own: `-StateDir` must name a folder called `sigilen-agentd`, not a link or junction. The script leaves access to it, and to every file in it, to SYSTEM and Administrators only, and `uninstall-service.ps1 -Purge` deletes the whole folder. Keep nothing else there.
+- Installed before the host is enrolled, the service stays on manual start. Run the script again after enrolling: it sets automatic start and starts the service.
 
 For a liveness probe, use `sigilen-agentd status --live` (exit 0 alive, 1 a loop is stuck, 2 not running) or `GET /healthz`. Use `GET /readyz` or `sigilen-agentd status` for readiness: they also fail on a control-plane, tunnel or directory problem, which a restart does not fix.
 
@@ -401,7 +503,8 @@ Exit codes:
 | [`directory test`, `lookup`, `verify`](#directory-test-lookup-verify) | Tries the directory the way the bridge would. |
 | [`bridge key show`, `rotate`](#bridge-key-show-rotate) | Shows or rotates the password-encryption key. |
 | [`config show`](#config-show) | Prints the bridge configuration in force. |
-| `version` | Prints `sigilen-agentd <version>`. `--version` and `-v` do the same. |
+| `service run` | Windows only: the command the service manager starts. See [Windows notes](#windows-notes). |
+| `version` | Prints `sigilen-agentd <version>`. `--version` and `-v` do the same. A build that is not a release prints `dev` or `dev+<commit>`, and Sigilen shows its version as unknown rather than out of date. |
 
 ### enroll
 
@@ -413,6 +516,7 @@ Sends the enrollment code to the control plane (`POST <control plane>/connectors
 | `--code <code>` | none | The enrollment code on the command line. It is visible in the process list; prefer `--code-file`. Give exactly one of `--code` and `--code-file`. |
 | `--control-plane <url>` | `SIGILEN_CONTROL_PLANE` | The control plane's base URL. Required. Must be `https://` (`http://` only for a loopback address). |
 | `--state <path>` | see above | Where to write the state file. An existing file is replaced. |
+| `--skip-if-enrolled` | off | Does nothing and exits 0 when the state file already holds an enrollment; the code is not read. For init containers and configuration management. A state file that is damaged, or that others can read, is an error. |
 
 The code must start with `vxe_`: anything else, such as a raw transport token from an older console, is refused before any request with "Enrollment needs the one-time code from the console (vxe_…). Raw transport tokens are no longer accepted." and nothing is written.
 
@@ -723,7 +827,7 @@ The agent never loosens or repairs a file's permissions itself. If a key or stat
 
 What keeps one agent available:
 
-- **Restarts.** If the transport stops, the agent starts it again, waiting a little longer after each failure (1 second, doubling up to 5 minutes). If the agent itself stops, the service manager starts it again (`Restart=always` under systemd, the restart settings of the Scheduled Task on Windows, `--restart unless-stopped` under Docker). The transport never outlives the agent on Linux and Windows.
+- **Restarts.** If the transport stops, the agent starts it again, waiting a little longer after each failure (1 second, doubling up to 5 minutes). If the agent itself stops, the service manager starts it again (`Restart=always` under systemd, the recovery settings of the service on Windows, `--restart unless-stopped` under Docker). The transport never outlives the agent on Linux and Windows.
 - **Several tunnel connections.** The transport can hold more than one connection to the connector network at once; `status` shows how many are up (`tunnel.connections`).
 - **Nothing to lose on the host.** The agent keeps no queue and no user data. After a restart it reads its state file, reconnects, fetches its routes and is ready, usually within seconds.
 - **No inbound dependency.** There is no load balancer, public address or inbound firewall rule to keep available.
@@ -1179,7 +1283,7 @@ When something does not work, run `sigilen-agentd diag` on the agent host first.
 # Linux (as the account that runs the agent, so it can read the state folder)
 sudo -u sigilen-agentd /opt/sigilen-agentd/sigilen-agentd diag --state /var/lib/sigilen-agentd/state.json --bridge-config /etc/sigilen-agentd/bridge.json
 
-# Windows (PowerShell as an administrator; the Scheduled Task runs as SYSTEM)
+# Windows (PowerShell as an administrator; the service runs as SYSTEM)
 & "C:\Program Files\sigilen-agentd\sigilen-agentd.exe" diag --state "C:\ProgramData\sigilen-agentd\state.json"
 
 # Container: run it inside the running container, so it sees the same network and state
@@ -1224,6 +1328,12 @@ Start with `sigilen-agentd diag` (see [Diagnostics](#diagnostics)): its `most li
 
 | Symptom | Check | Fix |
 | --- | --- | --- |
+| Kubernetes: the pod stays in `Init` | `kubectl logs <pod> -c enroll` | The enroll container prints the reason. A code that was refused: open a re-enrollment window, put the new code in the Secret, and delete the pod. `permission denied` on `/state`: the storage class does not honour `fsGroup`; use another. The code may be spent by then, so reveal a new one. |
+| Kubernetes: `run` refuses `state.json` or a key because the group can read it | `podSecurityContext.fsGroupChangePolicy` | Keep `OnRootMismatch`. Some storage drivers set fixed file modes (SMB shares, for example); use block storage. |
+| Kubernetes: the pod runs but is not ready | `kubectl exec <pod> -- sigilen-agentd status` | Follow its `next steps`. With `networkPolicy.enabled`, check that `extraEgress` lists the directory servers. |
+| systemd: `systemctl start` returns, but the service stays inactive | `systemctl status sigilen-agentd` shows a start condition that was not met | The host is not enrolled: `/var/lib/sigilen-agentd/state.json` does not exist. Enroll, then start it. |
+| Windows: the service stops right after it starts | The last lines of `C:\ProgramData\sigilen-agentd\agent.log` | Fix what the `agentd_service_failed` line names, then `Start-Service sigilen-agentd`. |
+| `status` or the console shows version `dev` | `sigilen-agentd version` | The binary is not a release build. Install a release, or build with a version (see [Build from source](#build-from-source)). |
 | Anything | `sigilen-agentd diag --state <path> --bridge-config <path>` | Follow the `most likely cause` and `next step` lines; attach the archive to a support request. |
 | `enroll` says the code was not accepted | The code in the console | Codes work once and expire. Reveal a new code (an owner opens a re-enrollment window for an enrolled connector first). |
 | `enroll` says the control plane URL must use https | `--control-plane` | Use the `https://` URL. |
@@ -1257,12 +1367,31 @@ Start with `sigilen-agentd diag` (see [Diagnostics](#diagnostics)): its `most li
 
 ### Upgrade
 
-1. Download and verify the new archive or image ([Verify a release](#verify-a-release)).
-2. Stop the agent (`sudo systemctl stop sigilen-agentd`, `Stop-ScheduledTask -TaskName sigilen-agentd`, or `docker rm -f sigilen-agentd`).
-3. Replace `sigilen-agentd` and `sigilen-transport` in the install folder with the new archive's (on Linux, unpack again with `--strip-components=1`), or start a container from the new image with the same volume and flags.
-4. Start it again and run `status`.
+Download and verify the new release first ([Verify a release](#verify-a-release)).
 
-The state file, `bridge-hpke.key`, `routes.json` and the bridge config are kept; there is no migration step.
+| Installed as | Upgrade |
+| --- | --- |
+| deb, rpm | `sudo apt-get install ./sigilen-agentd_<version>_linux_<arch>.deb` or `sudo dnf upgrade ./sigilen-agentd_<version>_linux_<arch>.rpm`. The package restarts the service if it is running, and keeps `/etc/sigilen-agentd` and the state. |
+| Helm | `helm upgrade sigilen-agentd oci://ghcr.io/tanver-hasan/charts/sigilen-agentd --version <version> --reset-then-reuse-values --set image.digest=sha256:<digest>` |
+| Windows service | `Stop-Service sigilen-agentd`, copy the new archive's files over the install folder, `Start-Service sigilen-agentd`. |
+| Linux archive | `sudo systemctl stop sigilen-agentd`, unpack over `/opt/sigilen-agentd` with `--strip-components=1`, start it. |
+| Docker | `docker rm -f sigilen-agentd`, then start a container from the new image with the same volume and flags. |
+
+Then run `status`. The state file, `bridge-hpke.key`, `routes.json` and the bridge config are kept; there is no migration step.
+
+### Staged updates and rollback
+
+The agent never updates itself: each host runs the version you gave it until you change it. With [several connectors](#several-connectors-for-one-directory), update one host, check that `status` is `ok` and that a sign-in works, wait as long as your change process asks for, then update the others. Sign-ins move to the other connectors while one restarts. Never update every connector of a directory at once.
+
+| Installed as | Pin a version | Roll back |
+| --- | --- | --- |
+| deb | `sudo apt-mark hold sigilen-agentd` (`unhold` before an update). From your own repository, install an exact version: `sudo apt-get install sigilen-agentd=<version>-1`. | `sudo apt-get install --allow-downgrades ./sigilen-agentd_<old version>_linux_<arch>.deb` |
+| rpm | `sudo dnf versionlock add sigilen-agentd` (needs the versionlock plugin; `delete` before an update). | `sudo dnf downgrade ./sigilen-agentd_<old version>_linux_<arch>.rpm` |
+| Helm | One Helm release for each connector, each with its own `--version` and `image.digest`. | `helm rollback sigilen-agentd` |
+| Docker | Start the container from `ghcr.io/tanver-hasan/sigilen-agentd@sha256:<digest>`, never from `latest`. | Start it from the old digest, with the same volume. |
+| Windows service | Keep each release's archive. | Stop the service, copy the old archive's files back, start it. |
+
+A pre-release such as `0.2.0-rc.1` is `0.2.0~rc.1` as a package version, so the final release sorts after it. The Helm chart and the Windows service need agent 0.1.2 or later: do not roll them back further than that.
 
 ### Move to another host or re-enroll
 
@@ -1302,6 +1431,8 @@ Where to read them:
 
 - systemd: `journalctl -u sigilen-agentd`.
 - Docker: `docker logs sigilen-agentd`.
+- Kubernetes: `kubectl logs <pod>`.
+- Windows service: `C:\ProgramData\sigilen-agentd\agent.log`. At 10 MiB it is renamed to `agent.log.1`, replacing the previous one.
 - Windows Scheduled Task: the output is not kept. Use `sigilen-agentd events` for the last 500 events, or have the task write to a file through `cmd.exe`:
 
   ```powershell
@@ -1330,7 +1461,23 @@ It contains no tokens or passwords, but it names hosts and addresses. Review it 
 
 First remove or revoke the connector in the Sigilen console, so its credentials stop working.
 
-Linux:
+Debian and Ubuntu: `sudo apt-get remove sigilen-agentd` keeps the state folder and `/etc/sigilen-agentd`; `sudo apt-get purge sigilen-agentd` deletes both.
+
+RHEL and compatible: removing the package keeps both, and rpm has no purge, so delete them yourself:
+
+```sh
+sudo dnf remove sigilen-agentd
+sudo rm -rf /var/lib/sigilen-agentd /etc/sigilen-agentd
+```
+
+Kubernetes (the claim holds the credentials and is kept by `helm uninstall`):
+
+```sh
+helm uninstall sigilen-agentd --namespace sigilen-agentd
+kubectl -n sigilen-agentd delete pvc state-sigilen-agentd-0
+```
+
+Linux archive:
 
 ```sh
 sudo systemctl disable --now sigilen-agentd
@@ -1343,9 +1490,9 @@ sudo userdel sigilen-agentd
 Windows (elevated PowerShell):
 
 ```powershell
-Stop-ScheduledTask -TaskName "sigilen-agentd"
-Unregister-ScheduledTask -TaskName "sigilen-agentd" -Confirm:$false
-Remove-Item -Recurse -Force "C:\Program Files\sigilen-agentd", "C:\ProgramData\sigilen-agentd"
+# Without -Purge it keeps the state folder.
+powershell -ExecutionPolicy Bypass -File "C:\Program Files\sigilen-agentd\uninstall-service.ps1" -Purge
+Remove-Item -Recurse -Force "C:\Program Files\sigilen-agentd"
 [Environment]::SetEnvironmentVariable("SIGILEN_AGENTD_STATE", $null, "Machine")
 ```
 
@@ -1364,12 +1511,12 @@ Deleting the state folder removes the credentials and the password-encryption ke
 - Kerberos sign-in.
 - Password change or reset through the bridge.
 - Two agents running at once for the same connector (use [several connectors](#several-connectors-for-one-directory)).
-- A native Windows service (use a Scheduled Task).
+- A Windows installer (MSI), and a hosted apt or yum repository.
 - Checking each request to a private service against the route list inside the agent.
 
 ## Build from source
 
-Requires Go 1.26.11 or later.
+Requires Go 1.26.12 or later.
 
 ```sh
 git clone https://github.com/Tanver-Hasan/sigilen-agentd.git
@@ -1378,6 +1525,8 @@ go test ./...
 CGO_ENABLED=0 go build -trimpath -o sigilen-agentd ./cmd/sigilen-agentd
 ```
 
+A build without a version reports `dev`, or `dev+<commit>` from a Git checkout. To set one, add `-ldflags "-X main.version=<version>"`, or `--build-arg VERSION=<version>` for the image.
+
 A source build does not include the connector transport. Put the release's `sigilen-transport` beside the binary you built, or pass its path with `--transport`.
 
 Container image:
@@ -1385,6 +1534,10 @@ Container image:
 ```sh
 docker build -t sigilen-agentd .
 ```
+
+## Publish a release
+
+A package that GitHub Container Registry sees for the first time is private, also in a public repository. After the first release that publishes the chart, the owner sets `charts/sigilen-agentd` to public once (GitHub, Packages, Package settings, Change visibility). Until then `helm install` from the [quick start](#install-on-kubernetes) fails for everyone else; the release run warns about it.
 
 ## Verify a release
 
@@ -1396,7 +1549,12 @@ cosign verify ghcr.io/tanver-hasan/sigilen-agentd:<version> \
   --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
-# Archives: download the archive and SHA256SUMS + SHA256SUMS.sigstore.json from the release
+# Helm chart
+cosign verify ghcr.io/tanver-hasan/charts/sigilen-agentd:<version> \
+  --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# Archives, packages and SBOMs: download the file and SHA256SUMS + SHA256SUMS.sigstore.json from the release
 cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
   --certificate-identity https://github.com/Tanver-Hasan/sigilen-agentd/.github/workflows/release.yml@refs/tags/v<version> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
@@ -1407,7 +1565,7 @@ On Windows, compare `Get-FileHash <file> -Algorithm SHA256` with the matching li
 
 The Windows executables are not Authenticode-signed yet, so Windows may show a SmartScreen or "unknown publisher" warning. Their integrity rests on the signed `SHA256SUMS` above: check the signature and the hash first, then run `Unblock-File` on the extracted `.exe` files.
 
-The image also carries an SPDX SBOM attestation and a build-provenance attestation, and the archives a build-provenance attestation, which `gh attestation verify <file> --repo Tanver-Hasan/sigilen-agentd` checks.
+The image also carries an SPDX SBOM attestation and a build-provenance attestation, the chart a build-provenance attestation, and every file listed in `SHA256SUMS` a build-provenance attestation, which `gh attestation verify <file> --repo Tanver-Hasan/sigilen-agentd` checks. The SBOM of an archive, `sigilen-agentd_<version>_<os>_<arch>.spdx.json`, lists the Go modules of the agent and of the transport; the packages for the same system hold the same binaries.
 
 ## Security
 
