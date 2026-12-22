@@ -1,0 +1,146 @@
+# Values for the sigilen-agentd chart. Names and types are checked against
+# values.schema.json.
+
+# One enrollment code enrolls one agent, and a second enrollment of the same
+# connector replaces the first. Keep 1 unless every replica has a connector
+# and a code of its own: see enrollment.perReplica.
+replicas: 1
+
+image:
+  repository: ghcr.io/tanver-hasan/sigilen-agentd
+  # Default: the chart's appVersion.
+  tag: ""
+  # "sha256:..." pins the image by digest and wins over tag. Take it from the
+  # release notes after checking the signature.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+controlPlane:
+  # Used at enrollment only; an enrolled agent keeps the URL it enrolled with.
+  url: https://api.sigilen.com
+
+enrollment:
+  # Name of an existing Secret that holds the one-time enrollment code.
+  # Required. An init container reads it, only while the volume holds no
+  # enrollment yet, so the Secret can be deleted once every replica has
+  # enrolled.
+  existingSecret: ""
+  # The key that holds the code (one replica).
+  key: code
+  # true: each replica reads the key named after its own pod
+  # (<fullname>-0, <fullname>-1, ...). Each code must come from a different
+  # connector. Required when replicas is more than 1.
+  perReplica: false
+
+# The directory bridge. The Secret holds the bridge config and the files it
+# names (bind password, CA certificate), mounted read-only at mountPath.
+bridge:
+  # Name of an existing Secret; empty leaves the bridge off.
+  existingSecret: ""
+  # The key that holds the bridge config (one replica).
+  key: bridge.json
+  # true: each replica reads the key <pod name>.json, because each config
+  # names its own connector_id. Required with more than 1 replica.
+  perReplica: false
+  # Paths in the config (ldap.bind_password_file, ldap.ca_file) start with it.
+  mountPath: /etc/sigilen-agentd/bridge
+
+logLevel: info
+# Further "run" flags, for example ["--route-proxy-listen", "127.0.0.1:7395"].
+extraArgs: []
+# For both containers, for example HTTPS_PROXY and NO_PROXY.
+extraEnv: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# The enrollment and the bridge's keys: a lost volume means enrolling again.
+# Helm and Kubernetes keep the claims when the release is removed.
+persistence:
+  # "" uses the cluster's default class, "-" none.
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+serviceAccount:
+  # An account with no permissions; its token is never mounted.
+  create: true
+  name: ""
+  annotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  # The agent refuses a key file its group can read. "Always" would add group
+  # access to every file at each start, so keep OnRootMismatch.
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+# Fails when a loop of the agent is stuck, which a restart fixes.
+livenessProbe:
+  periodSeconds: 30
+  timeoutSeconds: 10
+  failureThreshold: 3
+# Fails while the agent is degraded or down, control plane, tunnel or
+# directory outages included. It gates rollouts; no traffic depends on it.
+readinessProbe:
+  periodSeconds: 15
+  timeoutSeconds: 10
+  failureThreshold: 2
+startupProbe:
+  periodSeconds: 5
+  timeoutSeconds: 10
+  failureThreshold: 24
+
+terminationGracePeriodSeconds: 30
+
+podDisruptionBudget:
+  # maxUnavailable, so that a single replica never blocks a node drain.
+  enabled: true
+  maxUnavailable: 1
+
+# Default: spread the replicas over zones and nodes when possible.
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+
+networkPolicy:
+  # Denies all inbound traffic and limits outbound traffic to DNS, HTTPS
+  # (443), the connector network (7844) and extraEgress. Needs a network
+  # plugin that enforces policies.
+  enabled: false
+  # Every private service this connector has a route to, and the directory
+  # servers, for example:
+  #   - to: [{ ipBlock: { cidr: 10.0.0.10/32 } }]
+  #     ports: [{ protocol: TCP, port: 636 }]
+  extraEgress: []
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+podAnnotations: {}
+podLabels: {}

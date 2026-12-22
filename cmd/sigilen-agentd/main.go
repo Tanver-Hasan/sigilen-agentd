@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"log/slog"
 	"os"
@@ -117,7 +118,7 @@ func usage() {
 const usageText = `sigilen-agentd — Sigilen customer-network connector
 
 Usage:
-  sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>]
+  sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>] [--skip-if-enrolled]
   sigilen-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
   sigilen-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
                         [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
@@ -150,8 +151,20 @@ func cmdEnroll(args []string) error {
 	codeFile := fs.String("code-file", "", "read the enrollment code from this file; - reads standard input")
 	controlPlane := fs.String("control-plane", os.Getenv("SIGILEN_CONTROL_PLANE"), "control plane base URL")
 	statePath := fs.String("state", "", "state file path (default ~/.sigilen-agentd/state.json)")
+	skipIfEnrolled := fs.Bool("skip-if-enrolled", false, "do nothing and succeed when the state file already holds an enrollment (for init containers and configuration management)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	path, err := statePathOrDefault(*statePath)
+	if err != nil {
+		return err
+	}
+	if *skipIfEnrolled {
+		// Before the code is read: it is single-use, and its file may be gone.
+		done, err := alreadyEnrolled(path, *controlPlane, os.Stdout)
+		if done || err != nil {
+			return err
+		}
 	}
 	code, err := resolveToken(*codeFlag, *codeFile, os.Stdin)
 	if err != nil {
@@ -160,13 +173,27 @@ func cmdEnroll(args []string) error {
 	if *controlPlane == "" {
 		return fmt.Errorf("--control-plane is required (or set SIGILEN_CONTROL_PLANE)")
 	}
-	path, err := statePathOrDefault(*statePath)
-	if err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	return enrollAndSave(ctx, *controlPlane, code, path, os.Stdout)
+}
+
+// alreadyEnrolled reports whether path holds a usable enrollment. Only a
+// missing file means "not enrolled": an unreadable, incomplete or too open
+// one is an error, never a reason to spend a code and replace it.
+func alreadyEnrolled(path, controlPlane string, out io.Writer) (bool, error) {
+	state, err := config.Load(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprintf(out, "already enrolled as connector %s; nothing to do\n", state.ConnectorID)
+	if controlPlane != "" && strings.TrimRight(controlPlane, "/") != strings.TrimRight(state.ControlPlane, "/") {
+		fmt.Fprintln(out, "warning: --control-plane differs from the enrolled one, which stays in use; enroll again to change it")
+	}
+	return true, nil
 }
 
 // enrollAndSave exchanges the enrollment code and writes the state file. The
