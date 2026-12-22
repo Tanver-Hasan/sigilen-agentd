@@ -229,6 +229,32 @@ func markdownSection(t *testing.T, doc, heading string) (rest, section string) {
 	return before, section
 }
 
+// The chart, the Linux packages and the Windows scripts are installed on the
+// customer's side.
+func TestNoUpstreamNameInPackaging(t *testing.T) {
+	scanned := 0
+	for _, dir := range []string{"deploy", "packaging"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", dir), func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			scanned++
+			assertNeutral(t, p, string(b))
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if scanned < 10 {
+		t.Fatalf("scanned only %d packaging files", scanned)
+	}
+}
+
 // TestEndpointHostsOnlyInDoctorDetail pins doctor's endpoints to the
 // allow-list and checks that the default text output still hides them.
 func TestEndpointHostsOnlyInDoctorDetail(t *testing.T) {

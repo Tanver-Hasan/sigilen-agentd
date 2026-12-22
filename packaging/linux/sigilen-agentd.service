@@ -1,0 +1,51 @@
+[Unit]
+Description=Sigilen connector agent
+Documentation=https://github.com/Tanver-Hasan/sigilen-agentd#readme
+After=network-online.target
+Wants=network-online.target
+# Nothing to run before "sigilen-agentd enroll" has written the state file.
+ConditionPathExists=/var/lib/sigilen-agentd/state.json
+
+[Service]
+User=sigilen-agentd
+Group=sigilen-agentd
+Environment=SIGILEN_AGENTD_STATE=/var/lib/sigilen-agentd/state.json
+EnvironmentFile=-/etc/sigilen-agentd/agent.env
+ExecStart=/usr/bin/sigilen-agentd run
+Restart=always
+RestartSec=5
+# run stops the bridge and the transport itself, within 15 seconds.
+TimeoutStopSec=30
+
+StateDirectory=sigilen-agentd
+StateDirectoryMode=0700
+UMask=0077
+
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectControlGroups=true
+ProtectHostname=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+ProtectProc=invisible
+RemoveIPC=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
