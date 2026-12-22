@@ -220,13 +220,20 @@ jobs:
             Remove-Item $file
           }
 
-          # A folder the administrator made, open to ordinary users, with files they can only read.
+          # Refused: a folder whose permissions ordinary users could change back.
+          Grant-Users $data 'F'
+          Assert-Refused $data 'can be used by S-1-5-32-545'
           Remove-Item -Recurse $data
+
+          # A folder the administrator made, open to ordinary users, with files they can only read.
           New-Item -ItemType Directory "$data\certs" | Out-Null
           Set-Content "$data\bridge.json" '{}'
           Set-Content "$data\certs\ca.pem" 'ca'
-          Grant-Users $data 'F'
+          Grant-Users $data 'M'
           Grant-Users "$data\bridge.json" 'RX'
+          # The service could not create its log if this stayed.
+          icacls $data /deny '*S-1-5-18:(WD)' | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
           # Another administrator's: their own files are taken over.
           $other = New-LocalUser -Name agentd-admin -NoPassword
           Add-LocalGroupMember -SID S-1-5-32-544 -Member $other
@@ -238,7 +245,9 @@ jobs:
           if ((Get-Service sigilen-agentd).Status -ne 'Stopped') { throw 'started before enrollment' }
           if ((Get-Service sigilen-agentd).StartType -ne 'Manual') { throw 'would start at boot before enrollment' }
           foreach ($path in @($data, "$data\bridge.json", "$data\certs", "$data\certs\ca.pem")) {
-            $sids = (Get-Acl $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value | Sort-Object -Unique
+            $rules = (Get-Acl $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+            if ($rules.AccessControlType -contains 'Deny') { throw "$path still has a deny rule" }
+            $sids = $rules.IdentityReference.Value | Sort-Object -Unique
             if ("$sids" -ne 'S-1-5-18 S-1-5-32-544') { throw "$path can be used by: $sids" }
           }
 

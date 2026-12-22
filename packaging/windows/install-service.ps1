@@ -93,6 +93,7 @@ try {
 }
 $sidType = [Security.Principal.SecurityIdentifier]
 $readOnly = [int]([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize')
+$takeControl = [int]([Security.AccessControl.FileSystemRights]'ChangePermissions, TakeOwnership')
 
 # Changing permissions through a junction or link would change its target.
 function Assert-Own {
@@ -108,13 +109,22 @@ function Assert-Own {
 
 # Any user can create files in a new folder under ProgramData, and the service
 # believes what these files say. One that another account could change is
-# refused, not tidied up; so is an enrollment that another account could read.
+# refused, not tidied up; so is an enrollment that another account could read,
+# and a folder whose permissions another account could change back.
 function Assert-Unchanged {
-    param($File)
-    foreach ($rule in (Get-Acl -LiteralPath $File.FullName).GetAccessRules($true, $true, $sidType)) {
+    param($Item)
+    foreach ($rule in (Get-Acl -LiteralPath $Item.FullName).GetAccessRules($true, $true, $sidType)) {
         if ($rule.AccessControlType -ne 'Allow' -or $trusted -contains $rule.IdentityReference.Value) { continue }
-        if ($File.Name -eq 'state.json' -or ([int]$rule.FileSystemRights -band (-bnot $readOnly))) {
-            throw "$($File.FullName) can be used by $($rule.IdentityReference.Value). Check what is in it (for state.json: enroll again), then run: icacls `"$($File.FullName)`" /inheritance:r /grant:r *${sidSystem}:F *${sidAdministrators}:F /remove:g *$($rule.IdentityReference.Value)"
+        # What only new children would get does not apply to the folder itself.
+        if ($rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) { continue }
+        $rights = [int]$rule.FileSystemRights
+        if ($Item.PSIsContainer) {
+            $refused = $rights -band $takeControl
+        } else {
+            $refused = $Item.Name -eq 'state.json' -or ($rights -band (-bnot $readOnly))
+        }
+        if ($refused) {
+            throw "$($Item.FullName) can be used by $($rule.IdentityReference.Value). Check what is in it (for state.json: enroll again), then run: icacls `"$($Item.FullName)`" /inheritance:r /grant:r *${sidSystem}:F *${sidAdministrators}:F /remove:g *$($rule.IdentityReference.Value)"
         }
     }
 }
@@ -125,7 +135,7 @@ function Protect-Content {
     param([string]$Folder)
     foreach ($item in @(Get-ChildItem -LiteralPath $Folder -Force)) {
         Assert-Own $item
-        if (-not $item.PSIsContainer) { Assert-Unchanged $item }
+        Assert-Unchanged $item
         Invoke-Native icacls.exe @($item.FullName, '/setowner', "*$sidAdministrators")
         Invoke-Native icacls.exe @($item.FullName, '/reset')
         if ($item.PSIsContainer) { Protect-Content $item.FullName }
@@ -133,16 +143,17 @@ function Protect-Content {
 }
 
 if (Test-Path -LiteralPath $StateDir) {
-    Assert-Own (Get-Item -LiteralPath $StateDir -Force)
+    $folder = Get-Item -LiteralPath $StateDir -Force
+    Assert-Own $folder
+    Assert-Unchanged $folder
 } else {
     New-Item -ItemType Directory -Path $StateDir | Out-Null
 }
-Invoke-Native icacls.exe @($StateDir, '/setowner', "*$sidAdministrators")
-# Never /reset here: what the parent folder allows would apply for a moment.
-Invoke-Native icacls.exe @($StateDir, '/inheritance:r', '/grant:r', "*${sidSystem}:(OI)(CI)F", "*${sidAdministrators}:(OI)(CI)F")
-$others = @((Get-Acl -LiteralPath $StateDir).GetAccessRules($true, $true, $sidType) |
-    ForEach-Object { $_.IdentityReference.Value } | Where-Object { @($sidSystem, $sidAdministrators) -notcontains $_ } | Select-Object -Unique)
-foreach ($sid in $others) { Invoke-Native icacls.exe @($StateDir, '/remove', "*$sid") }
+# Owner and permissions are replaced in one step: nothing the folder or its
+# parent allowed or denied before applies in between or afterwards.
+$acl = New-Object Security.AccessControl.DirectorySecurity
+$acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+Set-Acl -LiteralPath $StateDir -AclObject $acl
 Protect-Content $StateDir
 
 if ($task) {
