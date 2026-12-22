@@ -84,6 +84,13 @@ if ($task -and -not $ReplaceScheduledTask) {
 
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $trusted = @($sidSystem, $sidAdministrators, $me)
+# The administrator who enrolled may be another one: enroll makes that account
+# the files' owner. Not on a domain controller, and not for nested groups.
+try {
+    $trusted += @(Get-LocalGroupMember -SID $sidAdministrators | Where-Object { $_.ObjectClass -eq 'User' } | ForEach-Object { $_.SID.Value })
+} catch {
+    Write-Verbose "The members of Administrators could not be listed: $_"
+}
 $sidType = [Security.Principal.SecurityIdentifier]
 $readOnly = [int]([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize')
 
@@ -131,8 +138,11 @@ if (Test-Path -LiteralPath $StateDir) {
     New-Item -ItemType Directory -Path $StateDir | Out-Null
 }
 Invoke-Native icacls.exe @($StateDir, '/setowner', "*$sidAdministrators")
-Invoke-Native icacls.exe @($StateDir, '/reset')
+# Never /reset here: what the parent folder allows would apply for a moment.
 Invoke-Native icacls.exe @($StateDir, '/inheritance:r', '/grant:r', "*${sidSystem}:(OI)(CI)F", "*${sidAdministrators}:(OI)(CI)F")
+$others = @((Get-Acl -LiteralPath $StateDir).GetAccessRules($true, $true, $sidType) |
+    ForEach-Object { $_.IdentityReference.Value } | Where-Object { @($sidSystem, $sidAdministrators) -notcontains $_ } | Select-Object -Unique)
+foreach ($sid in $others) { Invoke-Native icacls.exe @($StateDir, '/remove', "*$sid") }
 Protect-Content $StateDir
 
 if ($task) {
