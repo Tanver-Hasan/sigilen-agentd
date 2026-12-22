@@ -162,10 +162,9 @@ spec:
             {{- end }}
         {{- end }}
       {{- end }}
-      {{- with .Values.nodeSelector }}
+      # The image is Linux only; a mixed cluster would also try Windows nodes.
       nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- toYaml (merge (dict "kubernetes.io/os" "linux") .Values.nodeSelector) | nindent 8 }}
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}

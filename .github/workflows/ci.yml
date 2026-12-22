@@ -191,13 +191,40 @@ jobs:
           Copy-Item "$dir\sigilen-agentd.exe" "$dir\sigilen-transport.exe"
           Copy-Item packaging\windows\*.ps1 $dir
 
+          # Refused: a folder that is not the agent's own, and a junction in its place.
+          function Assert-Refused([string]$Folder, [string]$Message) {
+            try { & "$dir\install-service.ps1" -StateDir $Folder } catch {
+              if ("$_" -notlike "*$Message*") { throw }
+              return
+            }
+            throw "installed into $Folder"
+          }
+          Assert-Refused $env:RUNNER_TEMP "folder of the agent's own"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\target" | Out-Null
+          New-Item -ItemType Junction -Path $data -Target "$env:RUNNER_TEMP\target" | Out-Null
+          Assert-Refused $data 'link or junction'
+          cmd /c rmdir $data
+
+          # A folder the administrator made, with write access left for ordinary users on it and on a file.
+          New-Item -ItemType Directory $data | Out-Null
+          Set-Content "$data\bridge.json" '{}'
+          foreach ($path in @($data, "$data\bridge.json")) {
+            icacls $path /grant '*S-1-5-32-545:F' | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
+          }
           & "$dir\install-service.ps1"
           if ((Get-Service sigilen-agentd).Status -ne 'Stopped') { throw 'started before enrollment' }
+          if ((Get-Service sigilen-agentd).StartType -ne 'Manual') { throw 'would start at boot before enrollment' }
+          foreach ($path in @($data, "$data\bridge.json")) {
+            $sids = (Get-Acl $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value | Sort-Object -Unique
+            if ("$sids" -ne 'S-1-5-18 S-1-5-32-544') { throw "$path can be used by: $sids" }
+          }
 
           # An enrollment nobody answers for: the agent runs without its control plane.
           '{"connector_id":"conn_ci","tunnel_token":"ci","agent_token":"ci","control_plane":"http://127.0.0.1:9"}' |
             Set-Content -Encoding ascii "$data\state.json"
           & "$dir\install-service.ps1"
+          if ((Get-Service sigilen-agentd).StartType -ne 'Automatic') { throw 'does not start at boot after enrollment' }
           Start-Sleep -Seconds 5
           & "$dir\sigilen-agentd.exe" status --live --state "$data\state.json"
           $live = $LASTEXITCODE
@@ -207,6 +234,11 @@ jobs:
           Stop-Service sigilen-agentd
           if (-not (Select-String -Quiet -SimpleMatch '"event":"agentd_stopped"' "$data\agent.log")) { throw 'no clean stop' }
           if (Get-Process sigilen-transport -ErrorAction SilentlyContinue) { throw 'the transport outlived the service' }
+
+          # A folder with another name stays, whatever it holds.
+          Copy-Item "$data\state.json" "$env:RUNNER_TEMP\target\state.json"
+          & "$dir\uninstall-service.ps1" -Purge -StateDir "$env:RUNNER_TEMP\target"
+          if (-not (Test-Path "$env:RUNNER_TEMP\target\state.json")) { throw 'deleted a folder that is not its own' }
 
           & "$dir\uninstall-service.ps1" -Purge
           if (Get-Service sigilen-agentd -ErrorAction SilentlyContinue) { throw 'the service is still there' }

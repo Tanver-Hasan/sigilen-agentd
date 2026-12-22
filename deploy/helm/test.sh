@@ -46,6 +46,7 @@ has '- --skip-if-enrolled'
 has 'automountServiceAccountToken: false'
 has 'readOnlyRootFilesystem: true'
 has 'runAsNonRoot: true'
+has 'kubernetes.io/os: linux'
 has 'fsGroupChangePolicy: OnRootMismatch'
 has 'kind: PodDisruptionBudget'
 lacks 'kind: NetworkPolicy'
@@ -57,10 +58,13 @@ lacks 'sigilen-agentd:1.2.3'
 
 render "one connector per replica, bridge and network policy" --set image.tag=1.2.3 --set replicas=3 \
   --set enrollment.perReplica=true --set bridge.existingSecret=bridge --set bridge.perReplica=true \
+  --set-json 'nodeSelector={"pool":"edge"}' \
   --set networkPolicy.enabled=true --set persistence.storageClass=fast \
   --set-json 'networkPolicy.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.0.0.10/32"}}],"ports":[{"protocol":"TCP","port":636}]}]' \
   --set-json 'extraEnv=[{"name":"HTTPS_PROXY","value":"http://proxy.example:3128"}]'
 has 'replicas: 3'
+has 'kubernetes.io/os: linux'
+has 'pool: edge'
 # Kubernetes expands $(POD_NAME), not the shell.
 # shellcheck disable=SC2016
 has '- "/enrollment/$(POD_NAME)"'

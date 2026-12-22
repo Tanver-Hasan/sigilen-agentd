@@ -444,13 +444,15 @@ For a directory, mount the bridge config, the bind password file and the CA file
 
 ### Windows notes
 
-The service `sigilen-agentd` runs as LocalSystem with every privilege removed except `SeChangeNotifyPrivilege`, starts automatically (delayed), and is restarted by Windows after a crash or a failure. Stopping it is a clean stop, as with Ctrl-C. The service manager starts it as `sigilen-agentd service run --log-file <path> [run flags]`; that command does nothing when you type it yourself. The agent still works from a Scheduled Task that calls `run`. Keep its files in a folder of their own, such as `C:\ProgramData\sigilen-agentd`, and pass `--state C:\ProgramData\sigilen-agentd\state.json` (or set `SIGILEN_AGENTD_STATE`) to every command.
+The service `sigilen-agentd` runs as LocalSystem with every privilege removed except `SeChangeNotifyPrivilege`, starts automatically (delayed) once the host is enrolled, and is restarted by Windows after a crash or a failure. Stopping it is a clean stop, as with Ctrl-C. The service manager starts it as `sigilen-agentd service run --log-file <path> [run flags]`; that command does nothing when you type it yourself. The agent still works from a Scheduled Task that calls `run`. Keep its files in a folder of their own, such as `C:\ProgramData\sigilen-agentd`, and pass `--state C:\ProgramData\sigilen-agentd\state.json` (or set `SIGILEN_AGENTD_STATE`) to every command.
 
 - Enroll from an elevated prompt or as the task's account. The agent writes the state file, `bridge-hpke.key`, `bridge-response.key`, `status.token` and `console.token` with an access list for SYSTEM, Administrators and the account that wrote them only, whatever the folder allows, so an administrator can enroll and the service, running as `SYSTEM`, can read it.
 - Restrict the bind password file yourself, for example `icacls C:\ProgramData\sigilen-agentd\bind.pw /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F`.
 - Run `sigilen-agentd doctor --state ... --bridge-config ...`: the `file_access:*` lines show who else can read each secret file and the `icacls` command that fixes it, and `ldap_lockout_policy` shows the domain's lockout threshold and the failure budget the bridge will use.
 - The service logs to `C:\ProgramData\sigilen-agentd\agent.log` (see [Logs](#logs)). A service that does not start leaves the reason there.
 - `install-service.ps1` refuses to run from outside `Program Files`, where other users could replace a program that runs as SYSTEM.
+- The state folder is the agent's own: `-StateDir` must name a folder called `sigilen-agentd`, not a link or junction. The script leaves access to it, and to every file in it, to SYSTEM and Administrators only, and `uninstall-service.ps1 -Purge` deletes the whole folder. Keep nothing else there.
+- Installed before the host is enrolled, the service stays on manual start. Run the script again after enrolling: it sets automatic start and starts the service.
 
 For a liveness probe, use `sigilen-agentd status --live` (exit 0 alive, 1 a loop is stuck, 2 not running) or `GET /healthz`. Use `GET /readyz` or `sigilen-agentd status` for readiness: they also fail on a control-plane, tunnel or directory problem, which a restart does not fix.
 
@@ -1514,7 +1516,7 @@ Deleting the state folder removes the credentials and the password-encryption ke
 
 ## Build from source
 
-Requires Go 1.26.11 or later.
+Requires Go 1.26.12 or later.
 
 ```sh
 git clone https://github.com/Tanver-Hasan/sigilen-agentd.git
@@ -1532,6 +1534,10 @@ Container image:
 ```sh
 docker build -t sigilen-agentd .
 ```
+
+## Publish a release
+
+A package that GitHub Container Registry sees for the first time is private, also in a public repository. After the first release that publishes the chart, the owner sets `charts/sigilen-agentd` to public once (GitHub, Packages, Package settings, Change visibility). Until then `helm install` from the [quick start](#install-on-kubernetes) fails for everyone else; the release run warns about it.
 
 ## Verify a release
 

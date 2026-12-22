@@ -34,9 +34,14 @@ if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
 }
 
 if ($Purge) {
-    # Only a folder that is this agent's: a mistyped -StateDir must not
-    # delete something else.
-    if (Test-Path -LiteralPath (Join-Path $StateDir 'state.json') -PathType Leaf) {
+    # Only a folder that is this agent's own, which the install script requires
+    # to be named after it: a mistyped -StateDir must not delete anything else.
+    $StateDir = [IO.Path]::GetFullPath($StateDir).TrimEnd('\')
+    if ((Split-Path -Leaf $StateDir) -ne $name) {
+        Write-Warning "$StateDir is not a folder named $name; it was not deleted."
+    } elseif ((Test-Path -LiteralPath $StateDir) -and ((Get-Item -LiteralPath $StateDir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Write-Warning "$StateDir is a link or junction; it was not deleted."
+    } elseif (Test-Path -LiteralPath (Join-Path $StateDir 'state.json') -PathType Leaf) {
         Remove-Item -LiteralPath $StateDir -Recurse -Force
         Write-Host "Deleted $StateDir."
     } elseif (Test-Path -LiteralPath $StateDir) {

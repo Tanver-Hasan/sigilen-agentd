@@ -138,6 +138,7 @@ networkPolicy:
   #     ports: [{ protocol: TCP, port: 636 }]
   extraEgress: []
 
+# Added to kubernetes.io/os: linux, which is always set.
 nodeSelector: {}
 tolerations: []
 affinity: {}

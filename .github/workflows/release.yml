@@ -649,6 +649,21 @@ jobs:
           gh attestation verify "oci://${CHART}@${DIGEST}" --repo "${REPO}" > /dev/null
           echo "Signature and provenance verified for ${CHART}@${DIGEST}"
 
+      # A new package starts private, and only the owner can change that.
+      - name: Check that anyone can pull the chart
+        env:
+          CHART: ${{ needs.meta.outputs.charts }}/sigilen-agentd
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          empty="$(mktemp -d)"
+          if DOCKER_CONFIG="${empty}" HELM_REGISTRY_CONFIG="${empty}/config.json" \
+            "${HELM}" pull "oci://${CHART}" --version "${VERSION}" --destination "${empty}"; then
+            echo "Pulled without credentials."
+          else
+            echo "::warning::${CHART} cannot be pulled without credentials. Set the package to public before announcing the chart (README, Publish a release)."
+          fi
+
   release:
     name: Publish GitHub release
     needs: [meta, binaries, image, chart]

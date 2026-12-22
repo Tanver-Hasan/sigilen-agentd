@@ -5,7 +5,7 @@ Customer-network connector daemon (Go). It supervises a pinned connector transpo
 ## Rules
 
 - One concern per change. No drive-by refactors.
-- **No new dependency without the owner's approval.** Direct dependencies are `go-ldap` and `go-jose` (plus go-ldap's own `go-asn1-ber`). `go.mod` needs Go 1.26.11 (a patch level without known standard-library vulnerabilities); keep the Dockerfile's `golang` image in step.
+- **No new dependency without the owner's approval.** Direct dependencies are `go-ldap` and `go-jose` (plus go-ldap's own `go-asn1-ber`). `go.mod` needs Go 1.26.12 (a patch level without known standard-library vulnerabilities); keep the Dockerfile's `golang` image in step.
 - **Never change cryptography on your own:** no new algorithms, no hand-rolled JWT or signature code, no TLS downgrade, no skip-verify option. Verification goes through go-jose and the standard-library TLS client. The only other primitive is password encryption with the standard library's `crypto/hpke` and one fixed suite (DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20-Poly1305; base mode; `internal/bridge/credkey`): no negotiation, no second suite, no hand-rolled HPKE.
 - Fail closed. A missing or invalid token, an unreadable allow-list, an unreachable JWKS, an untrusted certificate: deny.
 - Structured JSON logs with a snake_case `event`. Never log tokens, passwords, bind credentials, filters, user DNs, login identifiers, HPKE ciphertexts or the attributes a credential check returns. A credential check logs one event with result code, duration, `user_found`, directory kind and, only for a hardened AD account, `reason` (a `bridge.Cause*` constant: a class of account, never an identity).
