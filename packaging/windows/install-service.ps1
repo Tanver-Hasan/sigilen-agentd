@@ -174,5 +174,7 @@ if ($enrolled) {
 } else {
     Write-Host 'Not started: this host is not enrolled yet. Enroll, then run this script again:'
     Write-Host "  Read-Host 'Enrollment code' | & `"$exe`" enroll --code-file - --control-plane <control plane URL> --state `"$state`""
-    Write-Host "  & `"$PSCommandPath`"$(if ($BridgeConfig) { " -BridgeConfig `"$BridgeConfig`"" }) -StateDir `"$StateDir`""
+    $again = "  & `"$PSCommandPath`" -StateDir `"$StateDir`""
+    if ($BridgeConfig) { $again += " -BridgeConfig `"$BridgeConfig`"" }
+    Write-Host $again
 }
