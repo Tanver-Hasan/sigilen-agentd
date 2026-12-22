@@ -77,6 +77,8 @@ func main() {
 		err = cmdEvents(os.Args[2:], os.Stdout)
 	case "directory":
 		err = cmdDirectory(os.Args[2:], os.Stdout)
+	case "service":
+		err = cmdService(os.Args[2:])
 	case "bridge":
 		err = cmdBridge(os.Args[2:], os.Stdout)
 	case "config":
@@ -139,6 +141,7 @@ Usage:
                         [--groups none|direct|nested] [--attributes a,b] [--json]
   sigilen-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]
   sigilen-agentd config show [--bridge-config <path>] [--state <path>]
+  sigilen-agentd service run --log-file <path> [run flags]   (Windows service manager only)
   sigilen-agentd version
 
 The connector transport (sigilen-transport) ships beside sigilen-agentd in
@@ -222,6 +225,14 @@ func enrollAndSave(ctx context.Context, controlPlane, code, path string, out io.
 }
 
 func cmdRun(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runAgent(ctx, args, os.Stderr)
+}
+
+// runAgent is the run command: it runs until ctx is cancelled (a stop the
+// operator asked for) and logs to logOut.
+func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	statePath := fs.String("state", "", "state file path")
 	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else sigilen-transport beside sigilen-agentd, else on PATH)")
@@ -257,9 +268,6 @@ func cmdRun(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	// The status registry is the single source of truth for status, the
 	// status listener and the support bundle.
 	reg := status.New(status.Config{
@@ -271,7 +279,7 @@ func cmdRun(args []string) error {
 
 	// Structured JSON logs from here on; the standard logger routes through
 	// it, and every event also lands (allow-listed) in the event ring.
-	slog.SetDefault(slog.New(reg.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level}))))
+	slog.SetDefault(slog.New(reg.LogHandler(slog.NewJSONHandler(logOut, &slog.HandlerOptions{Level: level}))))
 
 	// Liveness: each long-running loop ticks the registry; /healthz and
 	// "status --live" fail when one stops (status.LivenessFactor intervals).
