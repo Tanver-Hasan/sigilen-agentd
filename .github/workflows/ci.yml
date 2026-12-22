@@ -205,17 +205,32 @@ jobs:
           Assert-Refused $data 'link or junction'
           cmd /c rmdir $data
 
-          # A folder the administrator made, with write access left for ordinary users on it and on a file.
-          New-Item -ItemType Directory $data | Out-Null
-          Set-Content "$data\bridge.json" '{}'
-          foreach ($path in @($data, "$data\bridge.json")) {
-            icacls $path /grant '*S-1-5-32-545:F' | Out-Null
+          function Grant-Users([string]$Path, [string]$Rights) {
+            icacls $Path /grant "*S-1-5-32-545:$Rights" | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
           }
+
+          # Refused: files the service would believe and that ordinary users could change, or an enrollment they could read.
+          New-Item -ItemType Directory $data | Out-Null
+          foreach ($case in @(@('bridge.json', 'M'), @('state.json', 'R'))) {
+            $file = "$data\$($case[0])"
+            Set-Content $file '{}'
+            Grant-Users $file $case[1]
+            Assert-Refused $data 'can be used by S-1-5-32-545'
+            Remove-Item $file
+          }
+
+          # A folder the administrator made, open to ordinary users, with files they can only read.
+          Remove-Item -Recurse $data
+          New-Item -ItemType Directory "$data\certs" | Out-Null
+          Set-Content "$data\bridge.json" '{}'
+          Set-Content "$data\certs\ca.pem" 'ca'
+          Grant-Users $data 'F'
+          Grant-Users "$data\bridge.json" 'RX'
           & "$dir\install-service.ps1"
           if ((Get-Service sigilen-agentd).Status -ne 'Stopped') { throw 'started before enrollment' }
           if ((Get-Service sigilen-agentd).StartType -ne 'Manual') { throw 'would start at boot before enrollment' }
-          foreach ($path in @($data, "$data\bridge.json")) {
+          foreach ($path in @($data, "$data\bridge.json", "$data\certs", "$data\certs\ca.pem")) {
             $sids = (Get-Acl $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value | Sort-Object -Unique
             if ("$sids" -ne 'S-1-5-18 S-1-5-32-544') { throw "$path can be used by: $sids" }
           }
@@ -237,7 +252,9 @@ jobs:
 
           # A folder with another name stays, whatever it holds.
           Copy-Item "$data\state.json" "$env:RUNNER_TEMP\target\state.json"
-          & "$dir\uninstall-service.ps1" -Purge -StateDir "$env:RUNNER_TEMP\target"
+          Push-Location $env:RUNNER_TEMP
+          & "$dir\uninstall-service.ps1" -Purge -StateDir target
+          Pop-Location
           if (-not (Test-Path "$env:RUNNER_TEMP\target\state.json")) { throw 'deleted a folder that is not its own' }
 
           & "$dir\uninstall-service.ps1" -Purge

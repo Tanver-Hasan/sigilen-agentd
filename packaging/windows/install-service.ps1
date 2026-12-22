@@ -57,7 +57,7 @@ foreach ($path in @($StateDir, $BridgeConfig)) {
     if ($path.Contains('"')) { throw "A path must not contain a quote: $path" }
 }
 if (-not [IO.Path]::IsPathRooted($StateDir)) { throw '-StateDir must be an absolute path.' }
-$StateDir = [IO.Path]::GetFullPath($StateDir).TrimEnd('\')
+$StateDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StateDir).TrimEnd('\')
 if ((Split-Path -Leaf $StateDir) -ne $name) {
     throw "-StateDir must be a folder of the agent's own named $name, for example '$(Join-Path $StateDir $name)'."
 }
@@ -82,42 +82,58 @@ if ($task -and -not $ReplaceScheduledTask) {
     throw "A Scheduled Task named $name exists. Run the script again with -ReplaceScheduledTask to remove it; the state folder is kept."
 }
 
-# A junction or link would move the permission changes below to its target.
-function Assert-NoLink {
-    param([string]$Path)
-    $item = Get-Item -LiteralPath $Path -Force
-    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-        throw "$Path is a link or junction. Remove it and use a plain folder."
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$trusted = @($sidSystem, $sidAdministrators, $me)
+$sidType = [Security.Principal.SecurityIdentifier]
+$readOnly = [int]([Security.AccessControl.FileSystemRights]'ReadAndExecute, Synchronize')
+
+# Changing permissions through a junction or link would change its target.
+function Assert-Own {
+    param($Item)
+    if ($Item.LinkType -or ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "$($Item.FullName) is a link or junction. Remove it and use a plain file or folder."
     }
-    if ($item.PSIsContainer) {
-        foreach ($child in (Get-ChildItem -LiteralPath $Path -Force)) { Assert-NoLink $child.FullName }
+    $owner = (Get-Acl -LiteralPath $Item.FullName).GetOwner($sidType).Value
+    if ($trusted -notcontains $owner) {
+        throw "$($Item.FullName) belongs to $owner, not to Administrators. Check what is in it, then run: icacls `"$($Item.FullName)`" /setowner *$sidAdministrators"
     }
 }
 
-# Any user can create a folder in ProgramData, so one that an ordinary user
-# made (and may have filled) is refused. An administrator's own is taken over.
-if (Test-Path -LiteralPath $StateDir) {
-    Assert-NoLink $StateDir
-    $owner = (Get-Acl -LiteralPath $StateDir).GetOwner([Security.Principal.SecurityIdentifier]).Value
-    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    if (@($sidSystem, $sidAdministrators, $me) -notcontains $owner) {
-        throw "$StateDir belongs to $owner, not to Administrators. Check what is in it, then run: icacls `"$StateDir`" /setowner *$sidAdministrators"
+# Any user can create files in a new folder under ProgramData, and the service
+# believes what these files say. One that another account could change is
+# refused, not tidied up; so is an enrollment that another account could read.
+function Assert-Unchanged {
+    param($File)
+    foreach ($rule in (Get-Acl -LiteralPath $File.FullName).GetAccessRules($true, $true, $sidType)) {
+        if ($rule.AccessControlType -ne 'Allow' -or $trusted -contains $rule.IdentityReference.Value) { continue }
+        if ($File.Name -eq 'state.json' -or ([int]$rule.FileSystemRights -band (-bnot $readOnly))) {
+            throw "$($File.FullName) can be used by $($rule.IdentityReference.Value). Check what is in it (for state.json: enroll again), then run: icacls `"$($File.FullName)`" /inheritance:r /grant:r *${sidSystem}:F *${sidAdministrators}:F /remove:g *$($rule.IdentityReference.Value)"
+        }
     }
+}
+
+# Each folder is closed to others before anything in it is looked at, so what
+# was checked cannot be swapped for a link afterwards.
+function Protect-Content {
+    param([string]$Folder)
+    foreach ($item in @(Get-ChildItem -LiteralPath $Folder -Force)) {
+        Assert-Own $item
+        if (-not $item.PSIsContainer) { Assert-Unchanged $item }
+        Invoke-Native icacls.exe @($item.FullName, '/setowner', "*$sidAdministrators")
+        Invoke-Native icacls.exe @($item.FullName, '/reset')
+        if ($item.PSIsContainer) { Protect-Content $item.FullName }
+    }
+}
+
+if (Test-Path -LiteralPath $StateDir) {
+    Assert-Own (Get-Item -LiteralPath $StateDir -Force)
 } else {
     New-Item -ItemType Directory -Path $StateDir | Out-Null
 }
-# Only SYSTEM and Administrators keep access, also to the files inside: an
-# account that could still write here could change what the service loads.
-Invoke-Native icacls.exe @($StateDir, '/setowner', "*$sidAdministrators", '/T', '/L', '/Q')
+Invoke-Native icacls.exe @($StateDir, '/setowner', "*$sidAdministrators")
+Invoke-Native icacls.exe @($StateDir, '/reset')
 Invoke-Native icacls.exe @($StateDir, '/inheritance:r', '/grant:r', "*${sidSystem}:(OI)(CI)F", "*${sidAdministrators}:(OI)(CI)F")
-$other = (Get-Acl -LiteralPath $StateDir).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
-    ForEach-Object { $_.IdentityReference.Value } | Where-Object { $_ -ne $sidSystem -and $_ -ne $sidAdministrators } | Select-Object -Unique
-foreach ($sid in $other) { Invoke-Native icacls.exe @($StateDir, '/remove', "*$sid") }
-if (Get-ChildItem -LiteralPath $StateDir -Force) {
-    # Looked at again: now nobody else can add a link.
-    Assert-NoLink $StateDir
-    Invoke-Native icacls.exe @((Join-Path $StateDir '*'), '/reset', '/T', '/L', '/Q')
-}
+Protect-Content $StateDir
 
 if ($task) {
     Stop-ScheduledTask -TaskName $name
