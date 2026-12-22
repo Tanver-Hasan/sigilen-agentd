@@ -42,7 +42,8 @@ import (
 )
 
 // version is overridden at release build time with -ldflags "-X main.version=<semver>".
-var version = "0.1.0"
+// Any other build reports a development version (see developmentVersion).
+var version = devVersion
 
 func main() {
 	log.SetPrefix("sigilen-agentd: ")

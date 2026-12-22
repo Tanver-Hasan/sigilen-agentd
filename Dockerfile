@@ -10,12 +10,12 @@
 #   docker run -d --name sigilen-agentd \
 #     -v sigilen-agentd-state:/state \
 #     sigilen-agentd run
-# Kubernetes: mount an emptyDir/PVC at /state (SIGILEN_AGENTD_STATE is set).
+# Kubernetes: use the chart in deploy/helm/sigilen-agentd.
 
 # The Go stage runs on the build host and cross-compiles for TARGETARCH, so a
 # multi-arch build does not compile Go under emulation. VERSION is set by the
-# release workflow (.github/workflows/release.yml); local builds keep
-# the default in cmd/sigilen-agentd/main.go.
+# release workflow (.github/workflows/release.yml); a build without it
+# reports the development version "dev" (cmd/sigilen-agentd/version.go).
 FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS build
 ARG TARGETOS
 ARG TARGETARCH
