@@ -75,6 +75,39 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+  ldap:
+    name: LDAP interface (fuzzing, OpenLDAP tools)
+    needs: probe
+    if: needs.probe.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install the OpenLDAP tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ldap-utils openssl
+
+      - name: Use the listener with ldapwhoami, ldapsearch and openssl
+        env:
+          SIGILEN_LDAP_INTEROP: "1"
+        run: go test -count=1 -v -run TestInterop ./internal/ldapserver
+
+      # Without the cap on minimising, the fuzzer spends its time on that.
+      - name: Fuzz the codec, 60 s for each target
+        run: |
+          set -euo pipefail
+          for target in ber:FuzzCheck dn:FuzzParseDN proto:FuzzReadMessage proto:FuzzDecodeFilter; do
+            go test -run '^$' -fuzz "^${target#*:}\$" -fuzztime 60s -fuzzminimizetime 5x "./internal/ldapserver/${target%:*}"
+          done
+
   # The self-hosted runners have no Docker, so the image build runs only when a
   # hosted runner is available. The release workflow builds the image again.
   docker:
