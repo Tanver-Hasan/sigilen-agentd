@@ -115,7 +115,12 @@ func TestNoUpstreamNameInHelp(t *testing.T) {
 		"bridge key rotate": func() {
 			_ = cmdBridge([]string{"key", "rotate", "-help"}, &out)
 		},
-		"config show": func() { _ = cmdConfig([]string{"show", "-help"}, &out) },
+		"radius client add":    func() { _ = cmdRadius([]string{"client", "add", "-help"}, &out) },
+		"radius client list":   func() { _ = cmdRadius([]string{"client", "list", "-help"}, &out) },
+		"radius client remove": func() { _ = cmdRadius([]string{"client", "remove", "-help"}, &out) },
+		"radius test":          func() { _ = cmdRadius([]string{"test", "-help"}, &out) },
+		"radius key show":      func() { _ = cmdRadius([]string{"key", "show", "-help"}, &out) },
+		"config show":          func() { _ = cmdConfig([]string{"show", "-help"}, &out) },
 	}
 	for name, run := range commands {
 		help := captureStderr(t, run) + out.String()
@@ -138,7 +143,7 @@ func TestNoUpstreamNameInStatusOutput(t *testing.T) {
 	snap := reg.Snapshot()
 	every := []string{status.ReasonTunnelStopped, status.ReasonTunnelNotRunning, status.ReasonTunnelNotReady,
 		status.ReasonTunnelReadinessUnknown, status.ReasonHeartbeatFailing, status.ReasonRoutesFailClosed,
-		status.ReasonLDAPUnreachable, status.ReasonJWKSUnavailable, status.ReasonClockSkew}
+		status.ReasonLDAPUnreachable, status.ReasonJWKSUnavailable, status.ReasonClockSkew, status.ReasonRadiusNotServing}
 	snap.Overall.Reasons = every
 	var text bytes.Buffer
 	writeStatusText(&text, &snap, time.Now())

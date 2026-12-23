@@ -552,5 +552,8 @@ func TestProgramsStaySeparate(t *testing.T) {
 		if strings.HasPrefix(p, "internal/device/") {
 			t.Errorf("sigilen-agentd imports %s", p)
 		}
+		if p == "internal/netauth/netauthtest" {
+			t.Errorf("sigilen-agentd imports the test tenant %s", p)
+		}
 	}
 }
