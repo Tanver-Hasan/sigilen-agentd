@@ -138,7 +138,7 @@ What that design gives you:
 | --- | --- | --- |
 | Health report: state, reason codes, counts, versions, clock skew | Control plane | The agent's HTTPS connection |
 | The bridge's public encryption key | Control plane | With the heartbeat |
-| RADIUS sign-ins (only with the [RADIUS interface](#radius-preview)): user name, password or one-time code, the calling station and the device's id | Your tenant's authorization server | The agent's HTTPS connection, in a signed request |
+| RADIUS sign-ins (only with the [RADIUS interface](#radius-preview)): user name, password or one-time code, the calling station and the device's id; which returned attributes this host permits, and by device id why a listed device is not served here | Your tenant's authorization server | The agent's HTTPS connection, in a signed request |
 | Sign-in results: a result code, the allowed attributes, group names and identifiers | Your tenant's authorization server | Through the tunnel, in answer to a signed request |
 | Answers from your private services | The Sigilen service that asked | Through the tunnel |
 
@@ -506,7 +506,7 @@ Exit codes:
 | [`directory test`, `lookup`, `verify`](#directory-test-lookup-verify) | Tries the directory the way the bridge would. |
 | [`bridge key show`, `rotate`](#bridge-key-show-rotate) | Shows or rotates the password-encryption key. |
 | [`radius client`, `radius test`, `radius key`](#radius-client-test-key) | Manages the network devices' shared secrets, tries a sign-in, and shows or rotates the key of the [RADIUS interface](#radius-preview). |
-| [`config show`](#config-show) | Prints the bridge configuration in force. |
+| [`config show`](#config-show) | Prints the bridge and RADIUS configuration in force. |
 | `service run` | Windows only: the command the service manager starts. See [Windows notes](#windows-notes). |
 | `version` | Prints `sigilen-agentd <version>`. `--version` and `-v` do the same. A build that is not a release prints `dev` or `dev+<commit>`, and Sigilen shows its version as unknown rather than out of date. |
 
@@ -676,18 +676,19 @@ Shows or replaces the bridge's password-encryption key (`bridge-hpke.key`) and i
 | `radius client add <device-id>` | `--rotate` | Makes the device's shared secret (32 random bytes), stores it owner-only, and prints it once with its fingerprint. It does not replace a secret without `--rotate`. |
 | `radius client list` | `--json` | Lists device ids and fingerprints, never a secret. Exits 1 when a secret file is unusable. |
 | `radius client remove <device-id>` | | Deletes the secret. The running agent stops serving the device within a minute. |
-| `radius test` | `--device <id>`, `--user <name>` (required), `--password-file <path\|->`, `--code-file <path\|->`, `--radius-config <path>` | Sends a real sign-in to the running agent's listener, as the device would, and prints `outcome: access_accept`, `access_reject`, `access_challenge` or `no_answer`. |
+| `radius test` | `--device <id>`, `--user <name>` (required), `--password-file <path\|->`, `--code-file <path\|->`, `--radius-config <path>` | Sends a real sign-in to the running agent's listener, as the device would, and prints `outcome: access_accept`, `access_reject`, `access_challenge` or `no_answer`. For a challenge it also prints `message:`, the text the person would see, and asks for the answer, which may be empty. `--code-file` holds one answer; `-` reads a line for each challenge. |
 | `radius key show`, `rotate` | `--json` | Shows or replaces the key that signs the agent's requests to your tenant. The previous key signs until Sigilen confirms the new one, normally within 30 seconds. |
 
 All of them take `--state`. **`radius test` is a real sign-in, so a wrong password counts toward the account's lockout policy.** Without `--password-file` it prompts without echo. The agent answers the test only when this host's address is one of the device's source addresses in the console. It exits 0 on `access_accept` only.
 
 ### config show
 
-Prints the state file's path and the bridge configuration in force, with defaults filled in. The bind DN is shown only as `set` or `not set`; the bind password only as where it comes from (`file` or `environment variable <NAME>`), and it is never read.
+Prints the state file's path, the RADIUS interface's configuration when one is given, and the bridge configuration in force, with defaults filled in. The bind DN is shown only as `set` or `not set`; the bind password only as where it comes from (`file` or `environment variable <NAME>`), and it is never read.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Without one, prints `none (bridge off)`. |
+| `--radius-config <path>` | `SIGILEN_RADIUS_CONFIG` | Shows the listener, the issuer, the limits and what the tenant may return. Without one, nothing. |
 | `--state <path>` | see above | Shown, and used to locate the key file. |
 
 ### Health endpoints
@@ -758,7 +759,7 @@ The console needs no JavaScript and loads nothing from the network: its pages, c
 | `SIGILEN_CONTROL_PLANE` | Control plane base URL. | none | `enroll` (default of `--control-plane`); `doctor` (when neither the flag nor a state file gives one) |
 | `SIGILEN_TRANSPORT` | Path of the connector transport binary (same as `--transport`). | `sigilen-transport` beside the agent; `/usr/local/libexec/sigilen-transport` in the image | `run`, `doctor`, `bundle` |
 | `SIGILEN_BRIDGE_CONFIG` | Path of the directory bridge config (same as `--bridge-config`). | none (bridge off) | `run`, `doctor`, `bundle`, `directory`, `bridge key`, `config show` |
-| `SIGILEN_RADIUS_CONFIG` | Path of the RADIUS interface config (same as `--radius-config`). | none (RADIUS off) | `run`, `doctor`, `radius test` |
+| `SIGILEN_RADIUS_CONFIG` | Path of the RADIUS interface config (same as `--radius-config`). | none (RADIUS off) | `run`, `doctor`, `radius test`, `config show` |
 | `SIGILEN_CONSOLE_LISTEN` | Loopback address of the local admin console (same as `--console-listen`). | none (console off) | `run` |
 | `SIGILEN_ROUTE_PROXY_LISTEN` | Loopback address of the route proxy (same as `--route-proxy-listen`). | none (proxy off) | `run` |
 | `SIGILEN_ROUTE_PROXY_MAX_AGE` | Maximum age of an unconfirmed route list (same as `--route-proxy-max-age`). | `10m` | `run` |
@@ -1235,6 +1236,9 @@ Lets a VPN gateway, firewall or other network device that speaks RADIUS sign peo
 | `connector_id` | required | The enrolled connector's id; anything else stops `run`. |
 | `workers` | `32` | Sign-ins decided at the same time (at most 256). More are dropped, and the device asks again. |
 | `rate_per_minute` | `300` | Requests per minute for each device (at most 6000). |
+| `returned_attributes` | `{"vlan": false, "service_type": false, "vendor_ids": []}` | Which privileged attributes the tenant may return on this host: a VLAN, Service-Type, and the attributes of the listed vendors (IANA enterprise numbers, at most 16; `311` is refused). |
+
+[docs/network-login.md](docs/network-login.md) is the operator's guide: push approval with a number, returned attributes, versions, and what to check when a device gets no answer.
 
 To connect a device:
 
@@ -1248,10 +1252,10 @@ What the device gets:
 
 | Answer | When |
 | --- | --- |
-| Access-Accept | The tenant allowed exactly this sign-in, in a signed decision the agent verified. It may carry `Class`, `Filter-Id` and `Session-Timeout`. |
-| Access-Challenge | The tenant asks for a one-time code. |
-| Access-Reject | The tenant refused, or the request can never be allowed: CHAP, MS-CHAP and EAP are always refused. |
-| No answer | The tenant could not be reached or its decision could not be verified; the source address is unknown; the device is disabled, or its secret does not match the fingerprint; the packet is malformed or has no valid Message-Authenticator; the device is over its rate; or the tenant has not confirmed the device list for 10 minutes. |
+| Access-Accept | The tenant allowed exactly this sign-in, in a signed decision the agent verified. It may carry `Class`, `Filter-Id`, `Session-Timeout` and `Idle-Timeout`, and, where `returned_attributes` permits them, a VLAN, `Service-Type` and vendor attributes. |
+| Access-Challenge | The tenant asks for a one-time code, or shows a number to type into the Sigilen app. |
+| Access-Reject | The tenant refused (the message says so, or to try again in a minute), or the request can never be allowed: CHAP, MS-CHAP and EAP are always refused. |
+| No answer | The tenant could not be reached or its decision could not be verified; the decision carries an attribute that this agent does not know or `returned_attributes` does not permit; the tenant does not know this agent's wire format; the source address is unknown; the device is disabled, or its secret does not match the fingerprint; the packet is malformed or has no valid Message-Authenticator; the device is over its rate; or the tenant has not confirmed the device list for 10 minutes. |
 
 A device that repeats a request gets the first answer again; the tenant is not asked twice. `sigilen-agentd status` counts results and dropped packets by reason, and `sigilen-agentd doctor --radius-config <path>` checks the setup.
 
@@ -1279,7 +1283,7 @@ RADIUS is an old protocol: it hides the password with MD5 and the shared secret,
 | `routes_fail_closed` | degraded | The route list was emptied to deny every route: the stored list was unreadable (`load_failed`), or the control plane answered 401, 403 or 404, or sent an invalid list. | Check the connector in the Sigilen console; re-enroll if it was revoked or deleted. |
 | `ldap_unreachable` | degraded | The bridge could not bind to or read the directory on its last health check. | Run `doctor --bridge-config ...` to check the LDAP connection, certificate and service account. |
 | `jwks_unavailable` | degraded | The bridge could not fetch its issuer's signing keys, so it denies every request. | Allow outbound HTTPS to the tenant issuer and run `doctor --bridge-config ...`. |
-| `radius_not_serving` | degraded | The RADIUS interface is configured but answers no device: its listener is down, or the tenant has not confirmed the device list for 10 minutes. | Allow outbound HTTPS to the tenant issuer, check that network login is on for the tenant, and run `doctor --radius-config ...`. |
+| `radius_not_serving` | degraded | The RADIUS interface is configured but answers no device: its listener is down, or the tenant has not confirmed the device list for 10 minutes. | Allow outbound HTTPS to the tenant issuer, check that network login is on for the tenant, and run `doctor --radius-config ...`. After an update of the agent, `bad_request` or `wire_mismatch` on the `radius list` line means that the tenant is older than the agent. |
 | `clock_skew` | degraded | This host's clock differs from the control plane's by more than 120 seconds, which makes request tokens fail. | Synchronise the clock with NTP (on Windows `w32tm /resync`) and wait for the next heartbeat. |
 
 A network error, a 5xx or a 429 from the route endpoint keeps the last good route list.
@@ -1299,7 +1303,7 @@ See [Health endpoints](#health-endpoints). In short: `/healthz` and `status --li
 | `control_plane` | `last_heartbeat_attempt_at`, `last_heartbeat_success_at`, `last_http_status`, `consecutive_failures`, `last_error_kind` (for example `timeout`, `dns`, `tls`, `connect_failed`, `proxy_failed`, `http_status`), `health_report` (`stored`, `rejected`, `absent` or `unknown`), `clock_skew_seconds` |
 | `routes` | `count`, `count_by_kind` (`agent`, `first_party`), `last_sync_attempt_at`, `last_sync_success_at`, `last_sync_error_kind`, `fail_closed`, `fail_closed_reason` |
 | `tunnel` | `state` (`starting`, `running`, `backing_off`, `stopped`), `restart_count`, `last_exit_reason`, `transport_version`, `metrics_address`, `ready`, `connections`, `last_metrics_read_at`, `last_metrics_error_kind` |
-| `radius` | `enabled`, `listen`, `listening`, `serving`, `list_confirmed_at`, `list_error_kind`, `devices_listed`, `devices_served`, `devices_invalid`, `requests` (`by_result`, `no_answer_by_reason`, `dropped_by_reason`, `last_request_at`, `last_allow_at`), `interface_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`, `signing_kid`) |
+| `radius` | `enabled`, `listen`, `listening`, `serving`, `list_confirmed_at`, `list_error_kind`, `devices_listed`, `devices_served`, `devices_invalid`, `not_served` (a reason code by device id: `disabled`, `no_local_secret`, `secret_unreadable`, `fingerprint_mismatch`), `returned_attributes` (`vlan`, `service_type`, `vendor_ids`), `requests` (`by_result`, `no_answer_by_reason`, `dropped_by_reason`, `last_request_at`, `last_allow_at`), `interface_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`, `signing_kid`) |
 | `bridge` | `enabled`, `listen`, `ldap_tls_mode`, `ldap_server_name`, `ldap_reachable`, `ldap_checked_at`, `open_cursors`, `secret_attributes_dropped` (never-returned names dropped from `ldap.allowed_attributes`; a count), `jwks` (`last_fetch_at`, `last_fetch_ok`, `last_success_at`, `key_count`), `requests` (`authorized`, `denied`, `denied_by_reason`), `authentications` (`total`, `by_result`), `hpke_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`), `response_key` (the response-signing key: `kid`, `created_at`, `previous_kid`, `previous_not_after`, and `signing_kid`, the key that signs now: the newest one Sigilen confirmed, else the current key), `lockout` (`policy`: `domain`, `unreadable`, `not_active_directory` or `unknown`; `directory_threshold`, `directory_lockout_duration_seconds`, `configured_max_failures`, `effective_max_failures`, `effective_cooldown_seconds`, `reduced`, `read_at`) |
 
 ### What the heartbeat reports to Sigilen
@@ -1313,6 +1317,7 @@ Every 30 seconds the agent sends the control plane its version and a health repo
 | Tunnel | whether it is ready, the number of connections, the transport's version number |
 | Routes | count, count per kind, whether the list is failing closed |
 | Bridge | whether it is on, whether the directory was reachable, `ldaps` or `starttls`, open paged searches, denied requests |
+| RADIUS interface | whether it is on, listening and serving, and how many devices are listed and served |
 | Clock | the measured clock skew in seconds |
 | Bridge keys | the current password-encryption public key and, during its grace period, the previous one (key id, suite, public key, creation and end times) |
 | Interface keys | only with the RADIUS interface: the public key that verifies its requests and, after a rotation, the previous one (key id, public key, creation time) |
@@ -1346,6 +1351,7 @@ In the order they run. A check marked "skipped" did not run because one it depen
 | `radius_bind` | The address belongs to this host and the port is free, or held by the running agent. | Fails otherwise. |
 | `radius_clients`, `file_access:radius-client:<device id>` | Shared secrets exist on this host, and who can read each file (metadata only). | Warns when there is none, or when a file is not owner-only. |
 | `radius_tenant` | The tenant's keys can be fetched. | Fails when they cannot. |
+| `radius_devices` | What the running agent says about the device list: how many devices it serves, and why not the others. Skipped when no agent runs. | Fails when no device is answered; warns when a listed, enabled device is not served or the last refresh failed. |
 
 The `ldap_*` checks after `ldap_tls`, and `ldap_bind` in particular, need the bind password; the support bundle skips them.
 
@@ -1492,7 +1498,7 @@ Until the restart, the bridge binds with the old password and its health checks 
 
 ### Logs
 
-`run` writes one JSON object per line to standard error, each with a snake_case `event` name, for example `agentd_starting`, `agentd_transport_connected`, `agentd_routes_synced` or `bridge_request`. Logs never contain credentials, passwords, filters, user DNs, sign-in names or the attributes a sign-in returns; a sign-in check logs one event with the result code, the duration, whether the user was found and the directory kind. A RADIUS sign-in logs one `radius_decision` event with the device id, the result, the duration, the method and the MFA mode.
+`run` writes one JSON object per line to standard error, each with a snake_case `event` name, for example `agentd_starting`, `agentd_transport_connected`, `agentd_routes_synced` or `bridge_request`. Logs never contain credentials, passwords, filters, user DNs, sign-in names or the attributes a sign-in returns; a sign-in check logs one event with the result code, the duration, whether the user was found and the directory kind. A RADIUS sign-in logs one `radius_decision` event with the device id, the result, the duration, the method, the MFA mode and, for a challenge, the code of its prompt; never the number shown or an attribute value.
 
 | Level | Logs |
 | --- | --- |
