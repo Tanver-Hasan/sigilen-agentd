@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 const maxJWKSBytes = 256 << 10
@@ -32,6 +34,90 @@ type jwksCache struct {
 	fetchedAt   time.Time
 	lastAttempt time.Time
 	fetches     int
+}
+
+// newJWKSCache returns the cache for issuer's published keys. client may be
+// nil; ttl and minFetch have defaults when not positive.
+func newJWKSCache(issuer string, client *http.Client, now func() time.Time, ttl, minFetch time.Duration, onFetch func(bool, []string)) *jwksCache {
+	if ttl <= 0 {
+		ttl = DefaultJWKSCacheTTL
+	}
+	if minFetch <= 0 {
+		minFetch = defaultMinFetch
+	}
+	return &jwksCache{
+		url:      strings.TrimSuffix(issuer, "/") + JWKSPath,
+		client:   jwksClient(client),
+		ttl:      ttl,
+		minFetch: minFetch,
+		now:      now,
+		onFetch:  onFetch,
+	}
+}
+
+// verify checks a compact JWS with the issuer's keys and decodes its claims
+// into claims: alg exactly ES256, typ exactly typ, a kid that names one of
+// the issuer's keys, and no header that brings a key along (jwk, jku, x5u) or
+// asks for an extension (crit). It returns the kid. It checks no claim.
+func (c *jwksCache) verify(ctx context.Context, token, typ string, claims ...any) (string, error) {
+	tok, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
+	if err != nil {
+		return "", fail("malformed_or_disallowed_alg")
+	}
+	if len(tok.Headers) != 1 {
+		return "", fail("bad_header")
+	}
+	h := tok.Headers[0]
+	if h.Algorithm != string(jose.ES256) {
+		return "", fail("bad_alg")
+	}
+	if got, _ := h.ExtraHeaders[jose.HeaderType].(string); got != typ {
+		return "", fail("bad_typ")
+	}
+	if h.JSONWebKey != nil {
+		return "", fail("embedded_key")
+	}
+	for _, k := range []jose.HeaderKey{"crit", "jku", "x5u"} {
+		if _, ok := h.ExtraHeaders[k]; ok {
+			return "", fail("disallowed_header")
+		}
+	}
+	if h.KeyID == "" {
+		return "", fail("missing_kid")
+	}
+	key, reason := c.key(ctx, h.KeyID)
+	if key == nil {
+		return "", fail(reason)
+	}
+	if err := tok.Claims(key, claims...); err != nil {
+		return "", fail("bad_signature")
+	}
+	return h.KeyID, nil
+}
+
+// KeySet verifies other tokens signed by a tenant issuer (network login's
+// decisions and device lists, package netauth) with the same key handling as
+// the bridge's request tokens: keys only from <issuer>/.well-known/jwks.json,
+// cached, fetches rate limited, no redirects, and no key at all when the
+// cache is too old to trust.
+type KeySet struct{ cache *jwksCache }
+
+// NewKeySet returns the keys of issuer, which the caller has validated and
+// pinned. client may be nil (the agent's proxy-aware client), now too.
+func NewKeySet(issuer string, client *http.Client, now func() time.Time) *KeySet {
+	if now == nil {
+		now = time.Now
+	}
+	return &KeySet{cache: newJWKSCache(issuer, client, now, 0, 0, nil)}
+}
+
+// Verify checks token's header and signature (exactly as for a request
+// token, but for the given typ) and decodes its claims into claims. Every
+// failure is an *Error. The caller bounds token's size and checks every
+// claim.
+func (s *KeySet) Verify(ctx context.Context, token, typ string, claims ...any) error {
+	_, err := s.cache.verify(ctx, token, typ, claims...)
+	return err
 }
 
 func (c *jwksCache) key(ctx context.Context, kid string) (*ecdsa.PublicKey, string) {

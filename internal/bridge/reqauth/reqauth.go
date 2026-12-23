@@ -139,15 +139,6 @@ func New(cfg Config) (*Verifier, error) {
 	if now == nil {
 		now = time.Now
 	}
-	client := jwksClient(cfg.HTTPClient)
-	ttl := cfg.JWKSCacheTTL
-	if ttl <= 0 {
-		ttl = DefaultJWKSCacheTTL
-	}
-	minFetch := cfg.JWKSMinRefreshInterval
-	if minFetch <= 0 {
-		minFetch = defaultMinFetch
-	}
 	size := cfg.ReplayCacheSize
 	if size <= 0 {
 		size = defaultReplay
@@ -156,15 +147,8 @@ func New(cfg Config) (*Verifier, error) {
 		issuer:   cfg.Issuer,
 		audience: AudiencePrefix + cfg.ConnectorID,
 		now:      now,
-		jwks: &jwksCache{
-			url:      strings.TrimSuffix(cfg.Issuer, "/") + JWKSPath,
-			client:   client,
-			ttl:      ttl,
-			minFetch: minFetch,
-			now:      now,
-			onFetch:  cfg.OnJWKSFetch,
-		},
-		replay: newReplayCache(size),
+		jwks:     newJWKSCache(cfg.Issuer, cfg.HTTPClient, now, cfg.JWKSCacheTTL, cfg.JWKSMinRefreshInterval, cfg.OnJWKSFetch),
+		replay:   newReplayCache(size),
 	}, nil
 }
 
@@ -213,39 +197,11 @@ func (v *Verifier) Verify(ctx context.Context, r *http.Request) (*Verified, erro
 	if err != nil {
 		return nil, err
 	}
-	tok, err := jwt.ParseSigned(token, []jose.SignatureAlgorithm{jose.ES256})
-	if err != nil {
-		return nil, fail("malformed_or_disallowed_alg")
-	}
-	if len(tok.Headers) != 1 {
-		return nil, fail("bad_header")
-	}
-	h := tok.Headers[0]
-	if h.Algorithm != string(jose.ES256) {
-		return nil, fail("bad_alg")
-	}
-	if typ, _ := h.ExtraHeaders[jose.HeaderType].(string); typ != TokenType {
-		return nil, fail("bad_typ")
-	}
-	if h.JSONWebKey != nil {
-		return nil, fail("embedded_key")
-	}
-	for _, k := range []jose.HeaderKey{"crit", "jku", "x5u"} {
-		if _, ok := h.ExtraHeaders[k]; ok {
-			return nil, fail("disallowed_header")
-		}
-	}
-	if h.KeyID == "" {
-		return nil, fail("missing_kid")
-	}
-	key, reason := v.jwks.key(ctx, h.KeyID)
-	if key == nil {
-		return nil, fail(reason)
-	}
 	var std jwt.Claims
 	var bind bindingClaims
-	if err := tok.Claims(key, &std, &bind); err != nil {
-		return nil, fail("bad_signature")
+	kid, err := v.jwks.verify(ctx, token, TokenType, &std, &bind)
+	if err != nil {
+		return nil, err
 	}
 
 	now := v.now()
@@ -296,7 +252,7 @@ func (v *Verifier) Verify(ctx context.Context, r *http.Request) (*Verified, erro
 	if reason := v.replay.add(std.ID, exp.Add(ClockSkew), now); reason != "" {
 		return nil, fail(reason)
 	}
-	return &Verified{Body: body, JTI: std.ID, KeyID: h.KeyID}, nil
+	return &Verified{Body: body, JTI: std.ID, KeyID: kid}, nil
 }
 
 func bearer(r *http.Request) (string, error) {
