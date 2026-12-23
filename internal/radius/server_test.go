@@ -739,10 +739,12 @@ func TestBoundedConcurrency(t *testing.T) {
 		}
 	}
 	// Dropped before it was recorded: the device's repeat is decided.
-	n.send(raw)
-	if n.receive(10*time.Second) == nil {
-		t.Fatal("the repeat of a request that found no worker got no answer")
-	}
+	// A worker is free only just after its answer is sent, so repeat as a
+	// device does.
+	r.until("an answer to the repeat", func() bool {
+		n.send(raw)
+		return n.receive(200*time.Millisecond) != nil
+	})
 }
 
 // A stop lets the request in progress finish and takes no new one.

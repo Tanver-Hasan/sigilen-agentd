@@ -209,7 +209,12 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 		t.Fatalf("reject: %d %q", code, out)
 	}
 
-	for end := time.Now().Add(5 * time.Second); reg.Snapshot().Radius.Requests.ByResult["deny"] != 1 && time.Now().Before(end); {
+	// Each request is counted just after its answer is sent.
+	counted := func() bool {
+		n := reg.Snapshot().Radius.Requests.ByResult
+		return n["allow"]+n["challenge"]+n["deny"] == 4
+	}
+	for end := time.Now().Add(5 * time.Second); !counted() && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
 	}
 	snap := reg.Snapshot()
