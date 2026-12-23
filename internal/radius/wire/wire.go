@@ -266,12 +266,16 @@ func Response(code Code, req *Packet, secret []byte, attrs ...Attribute) ([]byte
 
 // Request builds a signed Access-Request with a hidden password, as a device
 // does. "radius test" and tests use it.
+// A nil password leaves User-Password out (tests of the refused methods).
 func Request(id byte, authenticator [16]byte, secret, password []byte, attrs ...Attribute) ([]byte, error) {
-	hidden, err := HidePassword(password, authenticator, secret)
-	if err != nil {
-		return nil, err
+	if password != nil {
+		hidden, err := HidePassword(password, authenticator, secret)
+		if err != nil {
+			return nil, err
+		}
+		attrs = append([]Attribute{{UserPassword, hidden}}, attrs...)
 	}
-	b, err := encode(AccessRequest, id, authenticator, append([]Attribute{{UserPassword, hidden}}, attrs...))
+	b, err := encode(AccessRequest, id, authenticator, attrs)
 	if err != nil {
 		return nil, err
 	}
