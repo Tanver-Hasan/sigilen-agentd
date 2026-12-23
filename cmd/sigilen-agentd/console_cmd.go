@@ -28,6 +28,9 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/console"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 )
 
@@ -271,14 +274,16 @@ func writeQueryResult(out io.Writer, sub string, res *bridge.QueryResult) {
 }
 
 // cmdConfig: "config show" prints the effective bridge configuration with
-// secret-bearing fields reduced to set / not set, and the file locations.
-// The bind password is never read.
+// secret-bearing fields reduced to set / not set, the RADIUS interface's
+// (which holds no secret), and the file locations. The bind password is
+// never read.
 func cmdConfig(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "show" {
-		return &exitError{code: 2, msg: "usage: sigilen-agentd config show [--bridge-config <path>] [--state <path>]"}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--state <path>]"}
 	}
 	fs := flag.NewFlagSet("config show", flag.ContinueOnError)
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file")
+	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), "RADIUS interface config file")
 	statePath := fs.String("state", "", "state file path")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -289,6 +294,18 @@ func cmdConfig(args []string, out io.Writer) error {
 	}
 	row := func(label, value string) { fmt.Fprintf(out, "%-24s %s\n", label+":", value) }
 	row("state file", path)
+	if *radiusConfig != "" {
+		cfg, err := radius.LoadConfig(*radiusConfig)
+		if err != nil {
+			return fmt.Errorf("RADIUS config: %w", err)
+		}
+		row("RADIUS config file", *radiusConfig)
+		row("RADIUS listen", cfg.Addr().String())
+		row("RADIUS issuer", cfg.Issuer)
+		row("RADIUS connector_id", cfg.ConnectorID)
+		row("RADIUS limits", fmt.Sprintf("workers %d, rate_per_minute %d", cfg.Workers, cfg.RatePerMinute))
+		row("returned_attributes", doctor.RadiusPermits(status.RadiusPermits(cfg.ReturnedAttributes)))
+	}
 	if *bridgeConfig == "" {
 		row("bridge config file", "none (bridge off)")
 		return nil

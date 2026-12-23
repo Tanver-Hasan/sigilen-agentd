@@ -157,7 +157,8 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 			SourceAddresses: []string{"127.0.0.1"}, MFAMode: "challenge_totp", Enabled: true}}
 	})
 	cfgPath := filepath.Join(dir, "radius.json")
-	raw, err := json.Marshal(map[string]any{"bind_address": "127.0.0.1", "port": freeUDPPort(t), "issuer": tenant.Issuer, "connector_id": "conn_1"})
+	raw, err := json.Marshal(map[string]any{"bind_address": "127.0.0.1", "port": freeUDPPort(t), "issuer": tenant.Issuer, "connector_id": "conn_1",
+		"returned_attributes": map[string]any{"vlan": true, "vendor_ids": []int{12356, 9}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,17 +205,18 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 		}
 	}
 
+	const totpMessage = "message: Enter the code from your authenticator app\n"
 	stdin := func(s string) { stdinReader = strings.NewReader(s) }
 	orig := stdinReader
 	defer func() { stdinReader = orig }()
 	test := []string{"test", "--state", state, "--radius-config", cfgPath, "--device", "dev-1", "--user", "alice", "--password-file", "-"}
 
 	stdin("canary-password\n123456\n")
-	if out, code, msg := radiusCmd(t, append(test, "--code-file", "-")...); code != 0 || out != "outcome: access_challenge\noutcome: access_accept\n" || strings.Contains(msg, "canary") {
+	if out, code, msg := radiusCmd(t, append(test, "--code-file", "-")...); code != 0 || out != "outcome: access_challenge\n"+totpMessage+"outcome: access_accept\n" || strings.Contains(msg, "canary") {
 		t.Fatalf("accept: %d %q %q", code, out, msg)
 	}
 	stdin("canary-password\n")
-	if out, code, msg := radiusCmd(t, test...); code != 1 || out != "outcome: access_challenge\n" || !strings.Contains(msg, "--code-file") {
+	if out, code, msg := radiusCmd(t, test...); code != 1 || out != "outcome: access_challenge\n"+totpMessage || !strings.Contains(msg, "--code-file") {
 		t.Fatalf("challenge: %d %q %q", code, out, msg)
 	}
 	stdin("wrong\n")
@@ -233,11 +235,44 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 	snap := reg.Snapshot()
 	var text bytes.Buffer
 	writeStatusText(&text, &snap, time.Now())
-	for _, want := range []string{"radius        ok ", "1 of 1 listed device(s) served", "allow 1, challenge 2, deny 1", "dropped: none", "kid " + keys[0].KID} {
+	for _, want := range []string{"radius        ok ", "1 of 1 listed device(s) served", "allow 1, challenge 2, deny 1", "dropped: none", "kid " + keys[0].KID,
+		"radius grant  -           the tenant may return VLAN: yes, Service-Type: no, vendor attributes: 9 12356"} {
 		if !strings.Contains(text.String(), want) {
 			t.Errorf("status lacks %q:\n%s", want, text.String())
 		}
 	}
+
+	// A push approval: each challenge is answered with the next line, which
+	// may be empty; without a further line the test stops.
+	push := &netauthtest.Push{Username: "alice", Password: "canary-password", Number: "482913"}
+	decide := push.Decide
+	tenant.Set(func(b *netauthtest.Behavior) {
+		b.Decide = func(in netauthtest.Body) map[string]any {
+			if in.State != nil && in.Password == "" {
+				push.Approve()
+			}
+			return decide(in)
+		}
+	})
+	const number, waiting = "message: Open the Sigilen app on your phone and enter 482913 there. Then type ok here.\n", "message: Not approved yet. Enter 482913 in the Sigilen app, then type ok here.\n"
+	challenge := "outcome: access_challenge\n"
+	stdin("canary-password\nok\n\n")
+	if out, code, msg := radiusCmd(t, append(test, "--code-file", "-")...); code != 0 || out != challenge+number+challenge+waiting+"outcome: access_accept\n" {
+		t.Fatalf("push: %d %q %q", code, out, msg)
+	}
+	stdin("canary-password\nok\n")
+	if out, code, msg := radiusCmd(t, append(test, "--code-file", "-")...); code != 1 || out != challenge+number+challenge+waiting || !strings.Contains(msg, "not answered") {
+		t.Fatalf("push, no line left: %d %q %q", code, out, msg)
+	}
+	once := filepath.Join(dir, "answer")
+	if err := os.WriteFile(once, []byte("ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin("canary-password\n")
+	if out, code, _ := radiusCmd(t, append(test, "--code-file", once)...); code != 1 || out != challenge+number+challenge+waiting {
+		t.Fatalf("push, a file answers once: %d %q", code, out)
+	}
+
 	r.stop()
 	stopped = true
 	snap = reg.Snapshot()
@@ -245,5 +280,50 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 	writeStatusText(&text, &snap, time.Now())
 	if !strings.Contains(text.String(), "radius        not serving") {
 		t.Errorf("after the stop:\n%s", text.String())
+	}
+}
+
+func TestRadiusStatusLines(t *testing.T) {
+	reg := status.New(status.Config{Version: "1.0.0"})
+	reg.EnableRadius("192.0.2.1:1812", status.RadiusPermits{}, func() (bool, time.Time) { return false, time.Time{} })
+	reg.RadiusListening(true)
+	reg.RadiusDevices(2, 0, 0, map[string]string{"dev-1": "fingerprint_mismatch", "dev-2": "disabled"}, "wire_mismatch")
+	snap := reg.Snapshot()
+	var text bytes.Buffer
+	writeStatusText(&text, &snap, time.Now())
+	for _, want := range []string{
+		"last refresh failed (wire_mismatch): the tenant does not know this agent's wire format",
+		"radius device attention   dev-1 is not served (fingerprint_mismatch)",
+		"radius device -           dev-2 is not served (disabled)",
+		"VLAN: no, Service-Type: no, vendor attributes: none",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, text.String())
+		}
+	}
+}
+
+func TestConfigShowRadius(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "radius.json")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"show", "--radius-config", path, "--state", filepath.Join(t.TempDir(), "s.json")}
+	write(`{"bind_address":"192.0.2.10","issuer":"https://tenant.example","connector_id":"conn_1","returned_attributes":{"service_type":true}}`)
+	var out bytes.Buffer
+	if err := cmdConfig(args, &out); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"192.0.2.10:1812", "VLAN: no, Service-Type: yes, vendor attributes: none", "none (bridge off)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("lacks %q: %s", want, out.String())
+		}
+	}
+	write(`{"bind_address":"192.0.2.10","issuer":"https://tenant.example","connector_id":"conn_1","returned_attributes":{"vendor_ids":[311]}}`)
+	if err := cmdConfig(args, &out); err == nil || !strings.Contains(err.Error(), "311") {
+		t.Errorf("vendor 311: %v", err)
 	}
 }

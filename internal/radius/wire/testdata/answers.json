@@ -1,0 +1,45 @@
+{
+  "description": "Worked answers of network login wire format 1.1: what a device gets for a decision's attributes, and for a challenge. The request has the identifier and Request Authenticator given here and no Proxy-State. The values come from the format's text, computed there with other code; this package must reproduce them.",
+  "shared_secret": "xyzzy5461",
+  "request_authenticator": "000102030405060708090a0b0c0d0e0f",
+  "access_accept": {
+    "identifier": "2a",
+    "attributes": {
+      "class": "nle_3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+      "class_extra": [
+        "OU=Staff;"
+      ],
+      "filter_id": [
+        "staff"
+      ],
+      "session_timeout": 3600,
+      "idle_timeout": 600,
+      "service_type": "framed",
+      "vlan": "120",
+      "vsa": [
+        {
+          "vendor": 12356,
+          "type": 1,
+          "format": "string",
+          "value": "vpn-staff"
+        },
+        {
+          "vendor": 9,
+          "type": 1,
+          "format": "string",
+          "value": "shell:priv-lvl=1"
+        }
+      ]
+    },
+    "packet": "022a00ae845d50275cdafe3a96626fa1db63577750124eb3b29cd2d3881cfc54b241f3946048192a6e6c655f33663261316334342d356236642d346537662d386139622d306331643265336634613562190b4f553d53746166663b0b0773746166661b0600000e101c060000025806060000000240060000000d41060000000651053132301a1100003044010b76706e2d73746166661a180000000901127368656c6c3a707269762d6c766c3d31"
+  },
+  "access_challenge": {
+    "identifier": "2b",
+    "challenge": {
+      "state": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "prompt": "push_number",
+      "number": "482913"
+    },
+    "packet": "0b2b00a297cd3d0287ecb6021755128384df00a9501217b1cd177046ebb4efc1fabc78a002c4182d41414543417751464267634943516f4c4441304f4478415245684d554652595847426b6147787764486838124f4f70656e2074686520536967696c656e20617070206f6e20796f75722070686f6e6520616e6420656e746572203438323931332074686572652e205468656e2074797065206f6b20686572652e"
+  }
+}

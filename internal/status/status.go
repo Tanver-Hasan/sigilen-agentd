@@ -123,6 +123,10 @@
 //	radius.devices_listed, radius.devices_served, radius.devices_invalid
 //	                                  devices in the list; those enabled with the right local secret;
 //	                                  entries this agent could not use
+//	radius.not_served                 {"<device id>": "disabled" | "no_local_secret" | "secret_unreadable" |
+//	                                  "fingerprint_mismatch"} for each listed device that is not served
+//	radius.returned_attributes        what this host's config lets the tenant return: {"vlan", "service_type"
+//	                                  (booleans), "vendor_ids"}
 //	radius.requests.by_result         {"allow" | "deny" | "challenge" | "refused" | "no_answer": n}
 //	radius.requests.no_answer_by_reason, radius.requests.dropped_by_reason
 //	                                  {"<reason code>": n} (bounded; extra codes count as "other"). A dropped

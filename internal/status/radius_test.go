@@ -14,13 +14,20 @@ func TestRadiusState(t *testing.T) {
 		t.Fatalf("off: %+v", s.Radius)
 	}
 	serving, at := false, time.Time{}
-	r.EnableRadius("192.0.2.1:1812", func() (bool, time.Time) { return serving, at })
+	r.EnableRadius("192.0.2.1:1812", RadiusPermits{VLAN: true, VendorIDs: []uint32{9}}, func() (bool, time.Time) { return serving, at })
 	r.RadiusListening(true)
-	r.RadiusDevices(3, 1, 1, "timeout")
+	r.RadiusDevices(3, 1, 1, map[string]string{"dev-2": "no_local_secret", "dev-3": "disabled"}, "timeout")
 	s := r.Snapshot()
 	if !slices.Contains(s.Overall.Reasons, ReasonRadiusNotServing) || s.Radius.ListConfirmedAt != nil || s.Radius.ListErrorKind != "timeout" ||
 		s.Radius.DevicesListed != 3 || s.Radius.DevicesServed != 1 || s.Radius.DevicesInvalid != 1 {
 		t.Fatalf("no list: %+v %+v", s.Radius, s.Overall)
+	}
+	if a := s.Radius.ReturnedAttributes; !a.VLAN || a.ServiceType || !slices.Equal(a.VendorIDs, []uint32{9}) || s.Radius.NotServed["dev-2"] != "no_local_secret" || len(s.Radius.NotServed) != 2 {
+		t.Fatalf("not served or permits: %+v", s.Radius)
+	}
+	s.Radius.NotServed["dev-9"], s.Radius.ReturnedAttributes.VendorIDs[0] = "x", 1
+	if s := r.Snapshot(); len(s.Radius.NotServed) != 2 || s.Radius.ReturnedAttributes.VendorIDs[0] != 9 {
+		t.Fatal("a snapshot shares memory with the registry")
 	}
 	serving, at = true, time.Unix(1_800_000_000, 0)
 	r.RadiusResult("allow", "")

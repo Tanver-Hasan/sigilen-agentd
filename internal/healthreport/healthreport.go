@@ -5,7 +5,7 @@
 //
 // It sends only what the contract names: overall state and reason codes,
 // uptime, os and arch, tunnel readiness, route counts, bridge state counts,
-// and clock skew. Never paths, host names, DNs, the connector id, error text
+// the RADIUS interface's state and device counts, and clock skew. Never paths, host names, DNs, the connector id, error text
 // or anything else from the snapshot.
 package healthreport
 
@@ -26,6 +26,7 @@ const (
 	MaxRouteCount     = 1024
 	MaxOpenCursors    = 100000
 	MaxDeniedRequests = 1000000000
+	MaxRadiusDevices  = 200
 	MaxSkewSeconds    = 86400
 )
 
@@ -44,11 +45,10 @@ func clampInt(v, hi int) int { return int(clamp(int64(v), 0, int64(hi))) }
 // a heartbeat that just succeeded, so it is stale by definition. If it was
 // the only reason, overall is sent as "ok".
 //
-// The route proxy's and the RADIUS interface's state (status route_proxy and
-// radius, reasons route_proxy_not_forwarding and radius_not_serving) are not
-// sent either: the control plane's schema
-// has no field for them yet, and a new field needs a control-plane change
-// first. When it does for the route proxy, add health.routes.enforcing here and in the contract
+// The route proxy's state (status route_proxy, reason
+// route_proxy_not_forwarding) is not sent either: the control plane's schema
+// has no field for it yet, and a new field needs a control-plane change
+// first. When it does, add health.routes.enforcing here and in the contract
 // test together.
 func Build(s status.Snapshot) *heartbeat.Health {
 	h := &heartbeat.Health{}
@@ -95,6 +95,14 @@ func Build(s status.Snapshot) *heartbeat.Health {
 	}
 	h.Bridge = b
 
+	h.Radius = &heartbeat.RadiusHealth{
+		Enabled:       s.Radius.Enabled,
+		Listening:     s.Radius.Listening,
+		Serving:       s.Radius.Serving,
+		DevicesListed: clampInt(s.Radius.DevicesListed, MaxRadiusDevices),
+		DevicesServed: clampInt(s.Radius.DevicesServed, MaxRadiusDevices),
+	}
+
 	if skew := s.ControlPlane.ClockSkewSeconds; skew != nil {
 		v := clamp(*skew, -MaxSkewSeconds, MaxSkewSeconds)
 		h.ClockSkewSeconds = &v
@@ -102,14 +110,14 @@ func Build(s status.Snapshot) *heartbeat.Health {
 	return h
 }
 
-// overall drops heartbeat_failing, route_proxy_not_forwarding and
-// radius_not_serving (not in the control plane's schema yet; see Build) and any code outside the contract's
+// overall drops heartbeat_failing and route_proxy_not_forwarding (not in the
+// control plane's schema yet; see Build) and any code outside the contract's
 // pattern, caps the list at MaxReasons, and makes the state "ok" when no
 // reason is left.
 func overall(o status.Overall) (string, []string) {
 	var reasons []string
 	for _, r := range o.Reasons {
-		if r == status.ReasonHeartbeatFailing || r == status.ReasonRouteProxyNotForwarding || r == status.ReasonRadiusNotServing || !reasonPattern.MatchString(r) {
+		if r == status.ReasonHeartbeatFailing || r == status.ReasonRouteProxyNotForwarding || !reasonPattern.MatchString(r) {
 			continue
 		}
 		if len(reasons) == MaxReasons {

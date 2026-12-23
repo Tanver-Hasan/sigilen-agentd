@@ -1,6 +1,10 @@
 package status
 
-import "time"
+import (
+	"maps"
+	"slices"
+	"time"
+)
 
 // Radius is the RADIUS interface's state (see the package comment).
 type Radius struct {
@@ -9,15 +13,26 @@ type Radius struct {
 	Listening bool   `json:"listening"`
 	// Serving is false when no device is answered: no device list was ever
 	// confirmed, or the last confirmation is too old.
-	Serving         bool           `json:"serving"`
-	ListConfirmedAt *time.Time     `json:"list_confirmed_at"`
-	ListErrorKind   string         `json:"list_error_kind"`
-	DevicesListed   int            `json:"devices_listed"`
-	DevicesServed   int            `json:"devices_served"`
-	DevicesInvalid  int            `json:"devices_invalid"`
-	Requests        RadiusRequests `json:"requests"`
+	Serving         bool       `json:"serving"`
+	ListConfirmedAt *time.Time `json:"list_confirmed_at"`
+	ListErrorKind   string     `json:"list_error_kind"`
+	DevicesListed   int        `json:"devices_listed"`
+	DevicesServed   int        `json:"devices_served"`
+	DevicesInvalid  int        `json:"devices_invalid"`
+	// NotServed is why a listed device is not served, by device id.
+	NotServed map[string]string `json:"not_served"`
+	// ReturnedAttributes is what this host's config lets the tenant return.
+	ReturnedAttributes RadiusPermits  `json:"returned_attributes"`
+	Requests           RadiusRequests `json:"requests"`
 	// InterfaceKey is the key that signs the agent's requests to the tenant.
 	InterfaceKey ResponseKey `json:"interface_key"`
+}
+
+// RadiusPermits says which privileged attributes an Access-Accept may carry.
+type RadiusPermits struct {
+	VLAN        bool     `json:"vlan"`
+	ServiceType bool     `json:"service_type"`
+	VendorIDs   []uint32 `json:"vendor_ids"`
 }
 
 // RadiusRequests counts RADIUS requests since the agent started.
@@ -33,18 +48,21 @@ type RadiusRequests struct {
 const maxRadiusCodes = 32
 
 func newRadius() Radius {
-	return Radius{Requests: RadiusRequests{ByResult: map[string]uint64{}, NoAnswerByReason: map[string]uint64{}, DroppedByReason: map[string]uint64{}}}
+	return Radius{NotServed: map[string]string{}, ReturnedAttributes: RadiusPermits{VendorIDs: []uint32{}},
+		Requests: RadiusRequests{ByResult: map[string]uint64{}, NoAnswerByReason: map[string]uint64{}, DroppedByReason: map[string]uint64{}}}
 }
 
 // EnableRadius marks the RADIUS interface as configured. list is called
 // (without the registry lock held) on every snapshot: whether the device
 // list in force is fresh enough to serve, and when the tenant confirmed it
 // (zero: never).
-func (r *Registry) EnableRadius(listen string, list func() (serving bool, confirmedAt time.Time)) {
+func (r *Registry) EnableRadius(listen string, permits RadiusPermits, list func() (serving bool, confirmedAt time.Time)) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.radius.Enabled = true
 	r.radius.Listen = listen
+	permits.VendorIDs = append([]uint32{}, permits.VendorIDs...)
+	r.radius.ReturnedAttributes = permits
 	r.radiusList = list
 }
 
@@ -58,12 +76,17 @@ func (r *Registry) RadiusListening(on bool) {
 
 // RadiusDevices records one refresh of the device list: how many devices are
 // listed, how many of them this host can serve and how many entries were
-// unusable. errKind is "" when the tenant confirmed the list. It implements
+// unusable. notServed has a reason code for each listed device that is not
+// served. errKind is "" when the tenant confirmed the list. It implements
 // radius.Reporter.
-func (r *Registry) RadiusDevices(listed, served, invalid int, errKind string) {
+func (r *Registry) RadiusDevices(listed, served, invalid int, notServed map[string]string, errKind string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.radius.DevicesListed, r.radius.DevicesServed, r.radius.DevicesInvalid = listed, served, invalid
+	r.radius.NotServed = make(map[string]string, len(notServed))
+	for id, reason := range notServed {
+		r.radius.NotServed[id] = code(reason)
+	}
 	r.radius.ListErrorKind = code(errKind)
 }
 
@@ -122,6 +145,8 @@ func copyCounts(m map[string]uint64) map[string]uint64 {
 
 func copyRadius(p Radius) Radius {
 	p.ListConfirmedAt = copyTime(p.ListConfirmedAt)
+	p.NotServed = maps.Clone(p.NotServed)
+	p.ReturnedAttributes.VendorIDs = slices.Clone(p.ReturnedAttributes.VendorIDs)
 	p.Requests.ByResult = copyCounts(p.Requests.ByResult)
 	p.Requests.NoAnswerByReason = copyCounts(p.Requests.NoAnswerByReason)
 	p.Requests.DroppedByReason = copyCounts(p.Requests.DroppedByReason)

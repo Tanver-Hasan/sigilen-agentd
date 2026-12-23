@@ -92,7 +92,7 @@ func TestSnapshotJSONNamesAreStable(t *testing.T) {
 		"tunnel":        {"state", "restart_count", "last_exit_reason", "transport_version", "metrics_address", "ready", "connections", "last_metrics_read_at", "last_metrics_error_kind", "backoff_seconds", "next_start_at"},
 		"bridge":        {"enabled", "listen", "ldap_tls_mode", "ldap_server_name", "ldap_reachable", "ldap_checked_at", "ldap_error_kind", "directory_kind", "naming_contexts", "directory_info_read_at", "open_cursors", "secret_attributes_dropped", "jwks", "requests", "authentications", "hpke_key", "response_key", "lockout"},
 		"route_proxy":   {"enabled", "listen", "max_age_seconds", "enforcing", "allowing", "refusing_reason", "list_confirmed_at", "requests"},
-		"radius":        {"enabled", "listen", "listening", "serving", "list_confirmed_at", "list_error_kind", "devices_listed", "devices_served", "devices_invalid", "requests", "interface_key"},
+		"radius":        {"enabled", "listen", "listening", "serving", "list_confirmed_at", "list_error_kind", "devices_listed", "devices_served", "devices_invalid", "not_served", "returned_attributes", "requests", "interface_key"},
 	}
 	for section, keys := range want {
 		got, ok := doc[section]

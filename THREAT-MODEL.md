@@ -405,8 +405,12 @@ The RADIUS interface (preview, off by default) listens on the customer network a
 - Shared secrets are 32 random bytes, made on the host, shown once and stored owner-only. Only a SHA-256 fingerprint leaves the host. (`internal/radius/secrets.go`)
 - Only the tenant decides. Requests are signed with an ES256 key that only this agent holds. A decision counts only when its signature verifies against the pinned issuer's keys and its type, audience, times, request id, device id and token id match the request; only the exact word `allow` becomes Access-Accept. Anything else gets no answer. There is no cached or offline decision. (`internal/netauth`)
 - A repeated packet gets the stored answer and never causes a second decision. The store is bounded; when it is full, new requests are dropped. Requests are limited for each device and in total. (`internal/radius/limits.go`)
+- A push approval always shows a number that the person types into the app; the interface has no approval without one. Each request is answered at once. The challenge's State is the tenant's: used once, bound to connector, device and user, at most five challenges. The agent passes it on unchanged and never logs it. (`internal/netauth/answer.go`)
+- The person never sees text of the tenant's: the agent holds the prompts and puts in only a number of exactly six digits.
+- Two keys for privileged attributes: whatever the console says, this host's config must permit a VLAN, Service-Type and each vendor id. An allow with an attribute that is unknown, out of its limits or not permitted gets no answer, so a session never starts with less restriction than the tenant meant. (`internal/netauth/answer.go`, `internal/radius/config.go`)
+- Attributes that RADIUS would encrypt with MD5 (Tunnel-Password, MPPE keys) and everything of vendor 311 are refused at three places: the config, the decision and the packet encoder. (`internal/radius/wire/attributes.go`)
 - When the tenant has not confirmed the device list for 10 minutes, nothing is served. The list is never written to disk.
-- The password buffer and the packet are cleared after the decision. Logs and status hold the device id, codes, counts and durations, never the user name, password, State, shared secret or client address. Drops are logged at most once a minute for each reason and device.
+- The password buffer and the packet are cleared after the decision. Logs and status hold the device id, codes, counts and durations, and a challenge's prompt code, never the user name, password, State, number shown, attribute values, shared secret or client address. Drops are logged at most once a minute for each reason and device.
 
 ### Gaps
 
@@ -416,10 +420,13 @@ The RADIUS interface (preview, off by default) listens on the customer network a
 - The store of answers is in memory, so a packet repeated across a restart can be decided a second time.
 - Two agents that serve one device do not share the store of answers.
 - The interface key is a file, not in a hardware or OS key store (as T10).
-- `radius_not_serving` is not in the health report yet, so Sigilen does not see it.
+- Number matching is not phishing resistant: someone who has the password can call the person and read the number out.
+- Whoever changes the RADIUS config on this host can permit more attributes; keep it writable by administrators only.
+- An attribute's meaning is the device's: a device that ignores a returned VLAN or vendor attribute lets the session in with its own default.
 
 ### Tests
 
 - `internal/radius/server_test.go`: through a real UDP socket and an in-process tenant: allow, deny, challenge then allow; each silent drop; repeats; replayed, forged, expired and mismatched decisions; tenant down; stale list; unlisted source; fingerprint mismatch; refused methods; rate, concurrency and shutdown; logs without identities or secrets.
+- `internal/radius/format11_test.go`, `internal/netauth/attributes_test.go`, `internal/radius/wire/attributes_test.go`: push approval and each refusal (unknown, reused, another device's and another user's State, too many challenges), repeats of a challenge step, strict attributes and permissions, worked answers, answers too large, an older tenant.
 - `internal/radius/radius_test.go`, `internal/radius/wire/wire_test.go`: config rules, secret files, bounds; RFC example packets, fuzzing, the MD5 import rule.
 - `internal/netauth/client_test.go`, `internal/netauth/vectors_test.go`, `internal/netauth/ifkey/ifkey_test.go`, `internal/doctor/radius_test.go`, `cmd/sigilen-agentd/radius_cmd_test.go`.

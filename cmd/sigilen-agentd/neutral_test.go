@@ -189,7 +189,7 @@ func TestNoUpstreamNameInConsoleTemplatesBundleOrDocs(t *testing.T) {
 	}
 	assertNeutral(t, "bundle debug header", bundle.DebugSectionHeader)
 	assertNeutral(t, "bundle environment names", strings.Join(bundle.KnownEnv, " "))
-	for _, doc := range []string{"SECURITY.md", "THREAT-MODEL.md"} {
+	for _, doc := range []string{"SECURITY.md", "THREAT-MODEL.md", filepath.Join("docs", "network-login.md")} {
 		b, err := os.ReadFile(filepath.Join(root, doc))
 		if err != nil {
 			t.Fatal(err)

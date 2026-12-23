@@ -31,6 +31,8 @@ const (
 	testUser      = "alice.canary@example.com"
 	testPassword  = "canary password"
 	testCalling   = "203.0.113.77"
+	testNumber    = "482913"
+	testVLAN      = "vlan-name"
 )
 
 // syncBuffer is a log sink that a test may read while the server runs.
@@ -78,7 +80,7 @@ func (r *recorder) RadiusListening(on bool) {
 	}
 }
 
-func (r *recorder) RadiusDevices(_, _, _ int, errKind string) {
+func (r *recorder) RadiusDevices(_, _, _ int, _ map[string]string, errKind string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.list = errKind
@@ -109,6 +111,11 @@ func listed(id string, sec *Secret) netauthtest.Device {
 
 func newRig(t *testing.T, change func(*Options)) *rig {
 	t.Helper()
+	return newRigPermitting(t, netauth.Permits{}, change)
+}
+
+func newRigPermitting(t *testing.T, permits netauth.Permits, change func(*Options)) *rig {
+	t.Helper()
 	r := &rig{t: t, dir: t.TempDir(), logs: &syncBuffer{}, rep: &recorder{counts: map[string]int{}}, done: make(chan error, 1)}
 	r.tenant = netauthtest.New(t, testConnector)
 	ring, err := ifkey.LoadOrCreate(filepath.Join(r.dir, ifkey.FileName), ifkey.Options{})
@@ -120,7 +127,7 @@ func newRig(t *testing.T, change func(*Options)) *rig {
 		t.Fatal(err)
 	}
 	r.tenant.Trust(pub)
-	client, err := netauth.New(netauth.Config{Issuer: r.tenant.Issuer, ConnectorID: testConnector, Signer: ring})
+	client, err := netauth.New(netauth.Config{Issuer: r.tenant.Issuer, ConnectorID: testConnector, Signer: ring, Permits: permits})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +187,7 @@ func (r *rig) until(what string, ok func() bool) {
 
 func (r *rig) noSecretsInLogs() {
 	logs := r.logs.String()
-	bad := append([]string{testUser, "alice", testPassword, "canary", testCalling, r.secret.Text, "127.0.0.1", "state-canary", "123456"}, r.tenant.Tokens()...)
+	bad := append([]string{testUser, "alice", testPassword, "canary", testCalling, r.secret.Text, "127.0.0.1", "state-canary", "123456", testNumber, testVLAN, "vsa-value"}, r.tenant.Tokens()...)
 	for _, s := range bad {
 		if strings.Contains(strings.ReplaceAll(logs, r.tenant.Issuer, ""), s) {
 			r.t.Errorf("the log contains %.20q: %s", s, logs)
@@ -595,6 +602,17 @@ func TestUnusableDecisionsGetNoAnswer(t *testing.T) {
 		"other token":          edit(func(c map[string]any) { c["req_jti"] = "x" }),
 		"other connector":      edit(func(c map[string]any) { c["aud"] = "urn:sigilen:connector:conn_other" }),
 		"capital Allow":        edit(func(c map[string]any) { c["decision"] = "Allow" }),
+		"wire 1.0":             edit(func(c map[string]any) { c["wire"] = "1.0" }),
+		"unknown reply":        edit(func(c map[string]any) { c["decision"], c["reply"] = "deny", "text of the tenant" }),
+		"unknown attribute":    edit(func(c map[string]any) { c["attributes"] = map[string]any{"class": "c", "tunnel_password": "x"} }),
+		"VLAN not permitted":   edit(func(c map[string]any) { c["attributes"] = map[string]any{"vlan": testVLAN} }),
+		"type not permitted":   edit(func(c map[string]any) { c["attributes"] = map[string]any{"service_type": "administrative"} }),
+		"vendor not permitted": edit(func(c map[string]any) { c["attributes"] = vsaClaim(9) }),
+		"vendor 311":           edit(func(c map[string]any) { c["attributes"] = vsaClaim(311) }),
+		"push without number": edit(func(c map[string]any) {
+			c["decision"], c["challenge"] = "challenge", map[string]any{"state": "s", "prompt": "push_number"}
+		}),
+		"older tenant":         func(b *netauthtest.Behavior) { b.Old = true },
 		"no decision":          edit(func(c map[string]any) { delete(c, "decision") }),
 		"challenge, no state":  edit(func(c map[string]any) { c["decision"] = "challenge" }),
 		"tenant down":          func(b *netauthtest.Behavior) { b.Down = true },

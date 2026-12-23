@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +32,8 @@ type Config struct {
 	Issuer      string
 	ConnectorID string
 	Signer      Signer
+	// Permits says which privileged attributes an allow may carry.
+	Permits Permits
 	// HTTPClient makes the calls and fetches the issuer's keys; nil uses the
 	// agent's proxy-aware client. Redirects are never followed.
 	HTTPClient *http.Client
@@ -44,6 +48,7 @@ type Client struct {
 	base      string
 	connector string
 	signer    Signer
+	permits   Permits
 	http      *http.Client
 	keys      *reqauth.KeySet
 	now       func() time.Time
@@ -59,7 +64,11 @@ func New(cfg Config) (*Client, error) {
 	if cfg.ConnectorID == "" || cfg.Signer == nil {
 		return nil, errors.New("netauth: connector id and interface key are required")
 	}
-	c := &Client{issuer: cfg.Issuer, base: base, connector: ConnectorPrefix + cfg.ConnectorID, signer: cfg.Signer,
+	permits, err := cfg.Permits.Normalize()
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{issuer: cfg.Issuer, base: base, connector: ConnectorPrefix + cfg.ConnectorID, signer: cfg.Signer, permits: permits,
 		http: egress.Client(Timeout), keys: reqauth.NewKeySet(cfg.Issuer, cfg.HTTPClient, cfg.Now), now: cfg.Now, newID: cfg.NewID}
 	if cfg.HTTPClient != nil {
 		h := *cfg.HTTPClient
@@ -114,7 +123,7 @@ func (c *Client) Decide(ctx context.Context, r Request) (*Decision, error) {
 		return nil, fail(why)
 	}
 	id := newUUID()
-	body, err := decideBody(id, r)
+	body, err := decideBody(id, r, c.permits)
 	if err != nil {
 		return nil, fail("internal")
 	}
@@ -126,34 +135,67 @@ func (c *Client) Decide(ctx context.Context, r Request) (*Decision, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.VerifyDecision(ctx, out.Decision, Asked{RequestID: id, DeviceID: r.DeviceID, JTI: jti})
+	return c.VerifyDecision(ctx, out.Decision, Asked{RequestID: id, DeviceID: r.DeviceID, JTI: jti, Permits: c.permits})
 }
 
 // Devices fetches the devices this agent may serve. An entry this agent
-// cannot use is left out and counted in invalid.
-func (c *Client) Devices(ctx context.Context) (devices []Device, invalid int, err error) {
+// cannot use is left out and counted in invalid. notServed tells the tenant
+// why this host does not serve some of the devices it listed before: a code
+// for each device id.
+func (c *Client) Devices(ctx context.Context, notServed map[string]string) (devices []Device, invalid int, err error) {
+	body, err := configBody(c.permits, notServed)
+	if err != nil {
+		return nil, 0, fail("internal")
+	}
 	var out struct {
 		Config string `json:"config"`
 	}
-	jti, err := c.post(ctx, PathConfig, []byte(`{"wire":"`+Wire+`"}`), maxConfigBytes, &out)
+	jti, err := c.post(ctx, PathConfig, body, maxConfigBytes, &out)
 	if err != nil {
 		return nil, 0, err
 	}
 	return c.VerifyConfig(ctx, out.Config, jti)
 }
 
+// configBody builds the body of a config request. The report of unserved
+// devices is a hint for the admin, so it is cut rather than let it make the
+// body too large, which would cost this host its device list.
+func configBody(permits Permits, notServed map[string]string) ([]byte, error) {
+	in := struct {
+		Wire      string            `json:"wire"`
+		Permits   Permits           `json:"permits"`
+		NotServed map[string]string `json:"not_served"`
+	}{Wire, permits, map[string]string{}}
+	body, err := json.Marshal(in)
+	if err != nil {
+		return nil, err
+	}
+	size := len(body)
+	for _, id := range slices.Sorted(maps.Keys(notServed)) {
+		// Device ids and codes need no escaping: four quotes, a colon and a
+		// comma.
+		size += len(id) + len(notServed[id]) + 6
+		if len(in.NotServed) == MaxDevices || size > MaxBodyBytes {
+			break
+		}
+		in.NotServed[id] = notServed[id]
+	}
+	return json.Marshal(in)
+}
+
 // decideBody builds the request body. The password is written straight into
 // it, so that clearing the body leaves no other copy made here.
-func decideBody(requestID string, r Request) ([]byte, error) {
+func decideBody(requestID string, r Request, permits Permits) ([]byte, error) {
 	head, err := json.Marshal(struct {
-		RequestID        string `json:"request_id"`
-		DeviceID         string `json:"device_id"`
-		Username         string `json:"username"`
-		State            string `json:"state,omitempty"`
-		CallingStationID string `json:"calling_station_id,omitempty"`
-		NASIdentifier    string `json:"nas_identifier,omitempty"`
-		Wire             string `json:"wire"`
-	}{requestID, r.DeviceID, r.Username, r.State, optional(r.CallingStationID), optional(r.NASIdentifier), Wire})
+		RequestID        string  `json:"request_id"`
+		DeviceID         string  `json:"device_id"`
+		Username         string  `json:"username"`
+		State            string  `json:"state,omitempty"`
+		CallingStationID string  `json:"calling_station_id,omitempty"`
+		NASIdentifier    string  `json:"nas_identifier,omitempty"`
+		Permits          Permits `json:"permits"`
+		Wire             string  `json:"wire"`
+	}{requestID, r.DeviceID, r.Username, r.State, optional(r.CallingStationID), optional(r.NASIdentifier), permits, Wire})
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +244,9 @@ func (c *Client) post(ctx context.Context, path string, body []byte, limit int64
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == http.StatusOK:
+	case res.StatusCode == http.StatusBadRequest:
+		// Most likely a tenant older than this agent (package comment).
+		return "", fail(ReasonBadRequest)
 	case res.StatusCode == http.StatusUnauthorized:
 		return "", fail("unauthorized")
 	case res.StatusCode == http.StatusNotFound:
