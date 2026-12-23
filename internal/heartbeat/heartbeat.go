@@ -48,6 +48,11 @@
 // is never shown to the customer. Renaming it needs the control plane to
 // accept the new name first.
 //
+// health.radius is the RADIUS interface's state: {"enabled", "listening",
+// "serving"} (booleans) and {"devices_listed", "devices_served"} (0 to 200).
+// Why a device is not served goes to the tenant, not here (package netauth).
+// A control plane that does not know the member ignores it.
+//
 // The response is 200 {"ok": true, "health": "stored" | "rejected" | "absent",
 // "version_status": {"state", "minimum", "latest"},
 // "bridge_response_keys": "stored" | "unchanged" | "rejected" | "absent" | "cleared",
@@ -153,6 +158,7 @@ type Health struct {
 	Tunnel           *TunnelHealth `json:"tunnel,omitempty"`
 	Routes           *RouteHealth  `json:"routes,omitempty"`
 	Bridge           *BridgeHealth `json:"bridge,omitempty"`
+	Radius           *RadiusHealth `json:"radius,omitempty"`
 	ClockSkewSeconds *int64        `json:"clock_skew_seconds,omitempty"`
 }
 
@@ -172,6 +178,15 @@ type RouteHealth struct {
 	Agent      int  `json:"agent"`
 	FirstParty int  `json:"first_party"`
 	FailClosed bool `json:"fail_closed"`
+}
+
+// RadiusHealth is health.radius: the state of the RADIUS interface.
+type RadiusHealth struct {
+	Enabled       bool `json:"enabled"`
+	Listening     bool `json:"listening"`
+	Serving       bool `json:"serving"`
+	DevicesListed int  `json:"devices_listed"`
+	DevicesServed int  `json:"devices_served"`
 }
 
 // BridgeHealth is health.bridge. When Enabled is false only

@@ -59,7 +59,7 @@ func validateBody(raw []byte) []string {
 	if !ok {
 		return append(errs, "health is not an object")
 	}
-	keys("health", h, "overall", "reasons", "uptime_seconds", "os", "arch", "tunnel", "routes", "bridge", "clock_skew_seconds")
+	keys("health", h, "overall", "reasons", "uptime_seconds", "os", "arch", "tunnel", "routes", "bridge", "radius", "clock_skew_seconds")
 	if v, ok := h["overall"]; ok && v != "ok" && v != "degraded" && v != "down" {
 		bad("overall %v", v)
 	}
@@ -147,6 +147,23 @@ func validateBody(raw []byte) []string {
 			bad("bridge.denied_requests %v", c)
 		}
 	}
+	if v, ok := h["radius"]; ok {
+		r, ok := v.(map[string]any)
+		if !ok {
+			bad("radius")
+		}
+		keys("radius", r, "enabled", "listening", "serving", "devices_listed", "devices_served")
+		for _, k := range []string{"enabled", "listening", "serving"} {
+			if _, isBool := r[k].(bool); !isBool {
+				bad("radius.%s %v", k, r[k])
+			}
+		}
+		for _, k := range []string{"devices_listed", "devices_served"} {
+			if !integer(r[k], 0, 200) {
+				bad("radius.%s %v", k, r[k])
+			}
+		}
+	}
 	return errs
 }
 
@@ -182,7 +199,8 @@ func TestBuildHappyPath(t *testing.T) {
 	want := `{"version":"1.4.0","health":{"overall":"ok","uptime_seconds":3600,"os":"linux","arch":"amd64",` +
 		`"tunnel":{"ready":true,"connections":4,"cloudflared_version":"2025.11.1"},` +
 		`"routes":{"count":2,"agent":1,"first_party":1,"fail_closed":false},` +
-		`"bridge":{"enabled":true,"ldap_reachable":true,"tls_mode":"ldaps","open_cursors":1,"denied_requests":5}}}`
+		`"bridge":{"enabled":true,"ldap_reachable":true,"tls_mode":"ldaps","open_cursors":1,"denied_requests":5},` +
+		`"radius":{"enabled":false,"listening":false,"serving":false,"devices_listed":0,"devices_served":0}}}`
 	if string(raw) != want {
 		t.Fatalf("body\n got %s\nwant %s", raw, want)
 	}
@@ -381,6 +399,8 @@ func TestRandomSnapshotsAlwaysMeetTheContract(t *testing.T) {
 			ControlPlane: status.ControlPlane{ConsecutiveFailures: int(anyInt() % 100), LastErrorKind: str()},
 			Tunnel:       status.Tunnel{State: states[rng.IntN(len(states))], Ready: optBool(), Connections: int(anyInt()), TransportVersion: str()},
 			Routes:       status.Routes{Count: int(anyInt()), CountByKind: map[string]int{"agent": int(anyInt()), "first_party": int(anyInt())}, FailClosed: rng.IntN(2) == 0},
+			Radius: status.Radius{Enabled: rng.IntN(2) == 0, Listen: str(), Listening: rng.IntN(2) == 0, Serving: rng.IntN(2) == 0,
+				DevicesListed: int(anyInt()), DevicesServed: int(anyInt()), NotServed: map[string]string{str(): str()}, ListErrorKind: str()},
 			Bridge: status.Bridge{Enabled: rng.IntN(2) == 0, LDAPReachable: optBool(), LDAPTLSMode: str(), OpenCursors: int(anyInt()),
 				Requests: status.Requests{Denied: rng.Uint64()}, JWKS: status.JWKS{LastFetchOK: optBool()}},
 		}
@@ -455,15 +475,24 @@ func TestRouteProxyNotSent(t *testing.T) {
 	}
 }
 
-// Nor is the RADIUS interface.
-func TestRadiusNotSent(t *testing.T) {
+// The RADIUS interface's state and its reason are sent, as booleans, counts
+// and the code only.
+func TestRadiusSent(t *testing.T) {
 	s := readySnapshot()
-	s.Radius = status.Radius{Enabled: true, Listen: "192.0.2.1:1812"}
-	if ev := status.Evaluate(s); !slices.Contains(ev.Reasons, status.ReasonRadiusNotServing) {
-		t.Fatalf("snapshot does not carry the reason: %+v", ev)
-	}
+	s.Radius = status.Radius{Enabled: true, Listen: "192.0.2.1:1812", Listening: true, DevicesListed: 201, DevicesServed: 3,
+		ListErrorKind: "wire_mismatch", NotServed: map[string]string{"dev-9": "no_local_secret"}}
 	raw, h := body(t, s)
-	if h["overall"] != "ok" || h["reasons"] != nil || strings.Contains(string(raw), "radius") || strings.Contains(string(raw), "1812") {
+	if h["overall"] != "degraded" || !slices.Equal(toStrings(h["reasons"]), []string{"radius_not_serving"}) ||
+		!strings.Contains(string(raw), `"radius":{"enabled":true,"listening":true,"serving":false,"devices_listed":200,"devices_served":3}`) {
 		t.Fatalf("body: %s", raw)
+	}
+	for _, leak := range []string{"1812", "192.0.2.1", "dev-9", "no_local_secret", "wire_mismatch"} {
+		if strings.Contains(string(raw), leak) {
+			t.Errorf("body carries %q: %s", leak, raw)
+		}
+	}
+	s.Radius.Serving = true
+	if _, h := body(t, s); h["overall"] != "ok" || h["reasons"] != nil {
+		t.Fatalf("serving: %v %v", h["overall"], h["reasons"])
 	}
 }
