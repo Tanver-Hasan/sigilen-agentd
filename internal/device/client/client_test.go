@@ -206,7 +206,7 @@ func TestLoginAnswersFailClosed(t *testing.T) {
 		`{"decision":"ALLOW",` + person + `,` + rights + `}`:                                  "",
 		`{` + person + `,` + rights + `}`:                                                     "",
 		`{"decision":"allow","user":{"id":"","login":"l","display_name":"d"},` + rights + `}`: "",
-		`{"decision":true}`: "",
+		`{"decision":true}`:                                                                   "",
 	} {
 		d, _ := answer(t, 200, body)
 		res, err := d.Login(context.Background(), newKey(t), "uk_1", "nonce", proof.EventLogin)
