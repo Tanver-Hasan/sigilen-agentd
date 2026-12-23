@@ -24,6 +24,7 @@ package wire
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 )
 
 // Packet size limits (RFC 2865 section 3).
@@ -57,23 +58,30 @@ const (
 	CHAPPassword         AttrType = 3
 	NASIPAddress         AttrType = 4
 	NASPort              AttrType = 5
+	ServiceType          AttrType = 6
 	FilterID             AttrType = 11
 	ReplyMessage         AttrType = 18
 	State                AttrType = 24
 	Class                AttrType = 25
 	VendorSpecific       AttrType = 26
 	SessionTimeout       AttrType = 27
+	IdleTimeout          AttrType = 28
 	CallingStationID     AttrType = 31
 	NASIdentifier        AttrType = 32
 	ProxyState           AttrType = 33
+	TunnelType           AttrType = 64
+	TunnelMediumType     AttrType = 65
+	TunnelPassword       AttrType = 69
 	EAPMessage           AttrType = 79
 	MessageAuthenticator AttrType = 80
+	TunnelPrivateGroupID AttrType = 81
 )
 
 // Errors. A caller drops the packet without an answer on any of them.
 var (
 	ErrMalformed = errors.New("radius: malformed packet")
 	ErrTooLarge  = errors.New("radius: packet or attribute too large")
+	ErrNeverSent = errors.New("radius: attribute is never sent")
 )
 
 // Attribute is one attribute. In a parsed packet Value points into the
@@ -246,8 +254,12 @@ const macAt = MinPacket + 2
 
 // Response builds a signed answer to req: Message-Authenticator first, then
 // attrs, then req's Proxy-State attributes unchanged and in order (RFC 2865
-// section 5.33).
+// section 5.33). It refuses the attributes that are never sent (see
+// neverSent).
 func Response(code Code, req *Packet, secret []byte, attrs ...Attribute) ([]byte, error) {
+	if slices.ContainsFunc(attrs, neverSent) {
+		return nil, ErrNeverSent
+	}
 	all := append([]Attribute(nil), attrs...)
 	for _, v := range req.All(ProxyState) {
 		all = append(all, Attribute{ProxyState, v})
