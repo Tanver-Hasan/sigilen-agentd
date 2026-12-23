@@ -47,7 +47,7 @@ func startRadius(ctx context.Context, configPath, stateDir, connectorID string, 
 	if err != nil {
 		return nil, fmt.Errorf("network login interface key: %w", err)
 	}
-	client, err := netauth.New(netauth.Config{Issuer: cfg.Issuer, ConnectorID: cfg.ConnectorID, Signer: keys})
+	client, err := netauth.New(netauth.Config{Issuer: cfg.Issuer, ConnectorID: cfg.ConnectorID, Signer: keys, Permits: cfg.ReturnedAttributes})
 	if err != nil {
 		return nil, fmt.Errorf("RADIUS config: %w", err)
 	}
@@ -60,7 +60,7 @@ func startRadius(ctx context.Context, configPath, stateDir, connectorID string, 
 		Logger: slog.Default(), Reporter: reg, OnTick: func() { reg.LoopTick(status.LoopRadiusDevices) },
 	})
 	reg.ExpectLoop(status.LoopRadiusDevices, radius.RefreshInterval)
-	reg.EnableRadius(conn.LocalAddr().String(), srv.ListState)
+	reg.EnableRadius(conn.LocalAddr().String(), status.RadiusPermits(cfg.ReturnedAttributes), srv.ListState)
 	r := &radiusInterface{keys: keys, srv: srv, reg: reg}
 	r.reportKeys()
 	if cfg.AllowAllInterfaces && cfg.Addr().Addr().IsUnspecified() {

@@ -1,5 +1,5 @@
 // Package netauthtest is an in-process Sigilen tenant for tests of network
-// login. It implements wire format 1.0 strictly: it refuses a request token
+// login. It implements wire format 1.1 strictly: it refuses a request token
 // or a body that breaks any rule, spends every jti once, and signs its
 // answers with its own key, published at /.well-known/jwks.json. Its limits
 // are literals on purpose: a changed constant in the agent must not change
@@ -158,14 +158,71 @@ func VerifyRequest(token string, keys map[string]*ecdsa.PublicKey, issuer, conne
 
 // Body is the body of a decide request.
 type Body struct {
-	RequestID        string  `json:"request_id"`
-	DeviceID         string  `json:"device_id"`
-	Username         string  `json:"username"`
-	Password         string  `json:"password"`
-	State            *string `json:"state"`
-	CallingStationID *string `json:"calling_station_id"`
-	NASIdentifier    *string `json:"nas_identifier"`
-	Wire             string  `json:"wire"`
+	RequestID        string   `json:"request_id"`
+	DeviceID         string   `json:"device_id"`
+	Username         string   `json:"username"`
+	Password         string   `json:"password"`
+	State            *string  `json:"state"`
+	CallingStationID *string  `json:"calling_station_id"`
+	NASIdentifier    *string  `json:"nas_identifier"`
+	Permits          *Permits `json:"permits"`
+	Wire             string   `json:"wire"`
+}
+
+// Permits is what a request says the agent's host permits. Every member is
+// required.
+type Permits struct {
+	VLAN        *bool   `json:"vlan"`
+	ServiceType *bool   `json:"service_type"`
+	VendorIDs   []int64 `json:"vendor_ids"`
+}
+
+func (p *Permits) valid() bool {
+	if p == nil || p.VLAN == nil || p.ServiceType == nil || p.VendorIDs == nil || len(p.VendorIDs) > 16 {
+		return false
+	}
+	last := int64(0)
+	for _, id := range p.VendorIDs {
+		if id <= last || id > 16777215 || id == 311 {
+			return false
+		}
+		last = id
+	}
+	return true
+}
+
+// ConfigBody is the body of a config request.
+type ConfigBody struct {
+	Wire      string            `json:"wire"`
+	Permits   *Permits          `json:"permits"`
+	NotServed map[string]string `json:"not_served"`
+}
+
+func (c *ConfigBody) valid() bool {
+	if c.Wire != "1.1" || !c.Permits.valid() || c.NotServed == nil || len(c.NotServed) > 200 {
+		return false
+	}
+	for id, reason := range c.NotServed {
+		if id == "" || !slices.Contains([]string{"disabled", "no_local_secret", "secret_unreadable", "fingerprint_mismatch"}, reason) {
+			return false
+		}
+	}
+	return true
+}
+
+func (b *Body) valid() bool {
+	if b.Wire != "1.1" || !b.Permits.valid() || !uuid.MatchString(b.RequestID) || b.DeviceID == "" || b.Username == "" || len(b.Username) > 256 {
+		return false
+	}
+	if b.State == nil && b.Password == "" || len(b.Password) > 128 {
+		return false
+	}
+	return (b.State == nil || visible(*b.State)) && !tooLong(b.CallingStationID) && !tooLong(b.NASIdentifier)
+}
+
+// visible is 1 to 200 characters 0x21 to 0x7E.
+func visible(s string) bool {
+	return s != "" && len(s) <= 200 && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x21 || r > 0x7e })
 }
 
 // Device is one entry of the device list.
@@ -184,6 +241,9 @@ type Behavior struct {
 	Off bool
 	// Down drops every connection without an answer.
 	Down bool
+	// Old makes it a tenant that knows only wire format 1.0: it answers 400
+	// to every body of another format.
+	Old bool
 	// Status, when set, answers every route with this status.
 	Status  int
 	Devices []Device
@@ -214,7 +274,8 @@ type Tenant struct {
 	seen     map[string]bool
 	failures []string
 	bodies   []Body
-	configs  int
+	configs  []ConfigBody
+	wires    []string
 	tokens   []string
 }
 
@@ -264,7 +325,24 @@ func (f *Tenant) Decides() []Body {
 func (f *Tenant) Configs() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.configs
+	return len(f.configs)
+}
+
+// LastConfig returns the body of the last accepted config request.
+func (f *Tenant) LastConfig() ConfigBody {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.configs) == 0 {
+		return ConfigBody{}
+	}
+	return f.configs[len(f.configs)-1]
+}
+
+// Wires returns the wire member of every signed request, accepted or not.
+func (f *Tenant) Wires() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.wires)
 }
 
 // Tokens returns every request token and answer seen, for a scan of logs.
@@ -302,6 +380,11 @@ func (f *Tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.failures = append(f.failures, err.Error())
 		f.mu.Unlock()
+		if errors.Is(err, errInvalid) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"error":"invalid_request"}`)
+			return
+		}
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, `{"error":"unauthorized"}`)
 		return
@@ -325,6 +408,9 @@ func (f *Tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	_ = json.NewEncoder(w).Encode(map[string]string{member: token})
 }
+
+// errInvalid is a signed request with a body outside the format: 400.
+var errInvalid = errors.New("invalid body")
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
@@ -356,28 +442,32 @@ func (f *Tenant) answer(r *http.Request, b Behavior) (member string, claims map[
 	if used {
 		return "", nil, errors.New("jti reused")
 	}
-	claims = map[string]any{"iss": f.Issuer, "aud": c.Iss, "iat": now.Unix(), "exp": now.Unix() + 60, "jti": rand.Text(), "req_jti": c.Jti}
+	var version struct {
+		Wire string `json:"wire"`
+	}
+	_ = json.Unmarshal(body, &version)
+	f.mu.Lock()
+	f.wires = append(f.wires, version.Wire)
+	f.mu.Unlock()
+	if b.Old {
+		return "", nil, errInvalid // the agent has no 1.0 body to send
+	}
+	claims = map[string]any{"wire": "1.1", "iss": f.Issuer, "aud": c.Iss, "iat": now.Unix(), "exp": now.Unix() + 60, "jti": rand.Text(), "req_jti": c.Jti}
 	switch r.URL.Path {
 	case "/netauth/v1/config":
-		var in struct {
-			Wire string `json:"wire"`
-		}
-		if err := strict(body, &in); err != nil || in.Wire != "1.0" {
-			return "", nil, errors.New("config body")
+		var in ConfigBody
+		if err := strict(body, &in); err != nil || !in.valid() {
+			return "", nil, errInvalid
 		}
 		claims["devices"] = append([]Device{}, b.Devices...)
 		f.mu.Lock()
-		f.configs++
+		f.configs = append(f.configs, in)
 		f.mu.Unlock()
 		return "config", claims, nil
 	case "/netauth/v1/radius/decide":
 		var in Body
-		if err := strict(body, &in); err != nil || in.Wire != "1.0" || !uuid.MatchString(in.RequestID) || in.DeviceID == "" ||
-			in.Username == "" || len(in.Username) > 256 || in.Password == "" || len(in.Password) > 128 {
-			return "", nil, errors.New("decide body")
-		}
-		if in.State != nil && (*in.State == "" || len(*in.State) > 200) || tooLong(in.CallingStationID) || tooLong(in.NASIdentifier) {
-			return "", nil, errors.New("decide body, optional members")
+		if err := strict(body, &in); err != nil || !in.valid() {
+			return "", nil, errInvalid
 		}
 		f.mu.Lock()
 		f.bodies = append(f.bodies, in)

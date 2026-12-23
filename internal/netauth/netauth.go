@@ -2,8 +2,11 @@
 // the Sigilen tenant that decide whether a person may sign in to a network
 // device (package radius), and the checks on the tenant's signed answers.
 //
-// It is wire format 1.0, a contract with the Sigilen service: change it only
+// It is wire format 1.1, a contract with the Sigilen service: change it only
 // together with the service. testdata/vectors.json holds worked examples.
+// There is no fallback to 1.0: a tenant that knows only 1.0 answers 400, and
+// an answer without wire "1.1" is refused, so no device is answered until
+// the tenant is up to date.
 //
 // # Request
 //
@@ -29,9 +32,23 @@
 // and exp at most 60 s apart (30 s clock skew), jti, and req_jti, the jti of
 // the request token that asked.
 //
+// Every answer also carries wire "1.1".
+//
 // A decision (typ "sigilen-netauth-decision+jwt") also echoes request_id and
 // device_id, and decision is exactly "allow", "deny" or "challenge". A
 // config (typ "sigilen-netauth-config+jwt") has devices.
+//
+// Each request says in permits which privileged attributes this host's own
+// config lets the tenant return. An allow with a member of attributes that
+// this package does not know, that is outside its limits, or that this host
+// does not permit is unusable as a whole: without the attribute, the device
+// might give more access, not less. Attributes that RADIUS would have to
+// encrypt (Tunnel-Password, MPPE keys) and everything of vendor 311 have no
+// place in the format.
+//
+// The state of a challenge is the tenant's: this package passes it on
+// unchanged, keeps no memory of it and never decides from it. The tenant
+// spends it once and binds it to connector, device and user.
 //
 // Everything else is an *Error, and the caller then sends no RADIUS answer:
 // there is no fallback, no cached decision and no retry.
@@ -39,9 +56,11 @@ package netauth
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -50,7 +69,7 @@ import (
 // Wire format constants.
 const (
 	// Wire is the format's version.
-	Wire = "1.0"
+	Wire = "1.1"
 	// Scheme is the Authorization scheme of a request token.
 	Scheme = "NetAuth"
 	// ConnectorPrefix precedes the connector id in iss and aud.
@@ -81,6 +100,11 @@ const (
 	maxClass         = 128
 	maxFilterIDs     = 4
 	maxFilterID      = 64
+	maxClassExtra    = 2
+	maxVLAN          = 32
+	maxVLANNumber    = 4094
+	maxVendorAttrs   = 8
+	maxVendorString  = 247
 	maxDecisionBytes = 64 << 10
 	maxConfigBytes   = 1 << 20
 )
@@ -90,6 +114,16 @@ const (
 type Error struct{ Reason string }
 
 func (e *Error) Error() string { return "netauth: " + e.Reason }
+
+// Reasons that say that the tenant and this agent do not speak the same wire
+// format.
+const (
+	// ReasonBadRequest: the tenant answered 400, as one that knows only an
+	// older wire format does.
+	ReasonBadRequest = "bad_request"
+	// ReasonWireMismatch: the signed answer is not of format Wire.
+	ReasonWireMismatch = "wire_mismatch"
+)
 
 func fail(reason string) error { return &Error{Reason: reason} }
 
@@ -102,12 +136,65 @@ func Reason(err error) string {
 	return "internal"
 }
 
-// MFA modes of a device.
+// MFA modes of a device. The agent only names the mode in its log: the tenant
+// alone acts on it.
 const (
-	MFAChallenge    = "challenge_totp"
-	MFAAppended     = "appended_totp"
-	MFAPasswordOnly = "password_only"
+	MFAChallenge       = "challenge_totp"
+	MFAAppended        = "appended_totp"
+	MFAPasswordOnly    = "password_only"
+	MFAChallengePush   = "challenge_push"
+	MFAChallengeEither = "challenge_push_or_totp"
+	MFAArmedCode       = "armed_code"
+	MFAArmed           = "armed"
 )
+
+func knownMFAMode(m string) bool {
+	switch m {
+	case MFAChallenge, MFAAppended, MFAPasswordOnly, MFAChallengePush, MFAChallengeEither, MFAArmedCode, MFAArmed:
+		return true
+	}
+	return false
+}
+
+// Vendor ids (IANA enterprise numbers).
+const (
+	// VendorMicrosoft is never permitted: its attributes are MS-CHAP and key
+	// material.
+	VendorMicrosoft = 311
+	maxVendorID     = 1<<24 - 1
+	maxVendorIDs    = 16
+)
+
+// Permits says which privileged attributes this host lets the tenant return.
+// The zero value permits none.
+type Permits struct {
+	VLAN        bool `json:"vlan"`
+	ServiceType bool `json:"service_type"`
+	// VendorIDs lists vendors whose attributes may be returned.
+	VendorIDs []uint32 `json:"vendor_ids"`
+}
+
+// Normalize returns p as the wire format wants it, with the vendor ids in
+// ascending order and never nil, or an error that names the fault.
+func (p Permits) Normalize() (Permits, error) {
+	ids := append([]uint32{}, p.VendorIDs...)
+	slices.Sort(ids)
+	if len(ids) > maxVendorIDs {
+		return Permits{}, fmt.Errorf("vendor_ids may list at most %d vendors", maxVendorIDs)
+	}
+	for i, id := range ids {
+		switch {
+		case id == VendorMicrosoft:
+			return Permits{}, errors.New("vendor_ids must not list 311 (Microsoft): its attributes carry MS-CHAP and key material and are never returned")
+		case id < 1 || id > maxVendorID:
+			return Permits{}, fmt.Errorf("vendor_ids must be between 1 and %d", maxVendorID)
+		case i > 0 && ids[i-1] == id:
+			return Permits{}, fmt.Errorf("vendor_ids lists %d twice", id)
+		}
+	}
+	p.VendorIDs = ids
+	return p, nil
+}
 
 // Device is one network device the tenant lets this agent serve.
 type Device struct {
@@ -136,7 +223,7 @@ type Request struct {
 	DeviceID string
 	Username string
 	// Password is the user's password, or the answer to a challenge when
-	// State is set. The caller zeroes it.
+	// State is set; only then may it be empty. The caller zeroes it.
 	Password []byte
 	// State is the state of an earlier challenge, "" for none.
 	State string
@@ -154,11 +241,11 @@ func (r *Request) Check() string {
 		return "missing_user_name"
 	case len(r.Username) > maxUsername || !utf8.ValidString(r.Username):
 		return "invalid_user_name"
-	case len(r.Password) == 0:
+	case len(r.Password) == 0 && r.State == "":
 		return "missing_password"
 	case len(r.Password) > maxPassword || !utf8.Valid(r.Password):
 		return "invalid_password"
-	case len(r.State) > maxState || !printableASCII(r.State):
+	case len(r.State) > maxState || !visibleASCII(r.State):
 		return "invalid_state"
 	}
 	return ""
@@ -172,6 +259,7 @@ func optional(s string) string {
 	return s
 }
 
+// printableASCII reports whether s holds only 0x20 to 0x7E.
 func printableASCII(s string) bool {
 	for i := range len(s) {
 		if s[i] < 0x20 || s[i] > 0x7e {
@@ -180,6 +268,9 @@ func printableASCII(s string) bool {
 	}
 	return true
 }
+
+// visibleASCII is printableASCII without the space.
+func visibleASCII(s string) bool { return printableASCII(s) && !strings.Contains(s, " ") }
 
 // ValidDeviceID reports whether id can name a device on this host: letters,
 // digits, dot, underscore and hyphen, at most 128, starting with a letter or

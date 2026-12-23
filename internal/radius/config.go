@@ -22,6 +22,18 @@
 // Access-Challenge. Without a verified decision there is no answer, so the
 // device can try another agent host. There is no cached or offline decision.
 //
+// An Access-Challenge asks for a code, or shows a number to type into the
+// Sigilen app. Every request is answered at once: none waits for a phone.
+// The challenge's State belongs to the tenant, which spends it once, binds
+// it to device and user and limits how often it asks again. This package
+// only carries it, so any agent host can carry any step.
+//
+// Attributes that give a session privileges (VLAN, Service-Type, vendor
+// attributes) need the consent of this host's config
+// (Config.ReturnedAttributes) besides the tenant's. An allow with an
+// attribute that is unknown or not permitted gets no answer, never an
+// Access-Accept without it.
+//
 // A retransmitted request gets the stored answer; it never causes a second
 // decision (see answers).
 //
@@ -36,7 +48,8 @@
 // The device's shared secret lives in an owner-only file (Secrets). A user's
 // password is held only while its request is decided, and is never logged or
 // stored. Logs and status carry the device id, codes, counts and durations:
-// never a user name, password, State, secret or client address.
+// never a user name, password, State, secret, challenge number, attribute
+// value or client address.
 package radius
 
 import (
@@ -88,6 +101,9 @@ type Config struct {
 	Workers int `json:"workers"`
 	// RatePerMinute bounds the requests of one device.
 	RatePerMinute int `json:"rate_per_minute"`
+	// ReturnedAttributes permits the tenant to return privileged attributes
+	// in an Access-Accept. An allow that carries another one gets no answer.
+	ReturnedAttributes netauth.Permits `json:"returned_attributes"`
 
 	addr netip.AddrPort
 }
@@ -150,6 +166,9 @@ func ParseConfig(raw []byte) (*Config, error) {
 	}
 	if !connectorIDPattern.MatchString(c.ConnectorID) {
 		return nil, errors.New("connector_id is missing or not a connector id")
+	}
+	if c.ReturnedAttributes, err = c.ReturnedAttributes.Normalize(); err != nil {
+		return nil, fmt.Errorf("returned_attributes: %w", err)
 	}
 	c.addr = netip.AddrPortFrom(ip, uint16(c.Port))
 	return &c, nil

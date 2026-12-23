@@ -69,9 +69,11 @@ var allowedEventFields = map[string]bool{
 	"user_found":     true,
 	"directory_kind": true,
 	// RADIUS decisions: the tenant's id of the network device and its fixed
-	// MFA mode. Never the user, the State or an address.
+	// MFA mode, and for a challenge the fixed code of its prompt. Never the
+	// user, the State, the number shown, an attribute value or an address.
 	"device_id": true,
 	"mfa":       true,
+	"prompt":    true,
 }
 
 // AllowedEventField reports whether key may be stored in an Event's Fields.

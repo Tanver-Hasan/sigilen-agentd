@@ -47,7 +47,7 @@ func TestDecideSendsWhatTheDeviceSaid(t *testing.T) {
 	tenant, c := start(t)
 	tenant.Set(func(b *netauthtest.Behavior) {
 		b.Decide = func(netauthtest.Body) map[string]any {
-			return map[string]any{"decision": "allow", "attributes": map[string]any{"class": "c1", "filter_id": []string{"a", "b"}, "session_timeout": 60, "other": true}}
+			return map[string]any{"decision": "allow", "attributes": map[string]any{"class": "c1", "filter_id": []string{"a", "b"}, "session_timeout": 60}}
 		}
 	})
 	for _, password := range []string{"plain", `quote " backslash \ slash /`, "tab\tnull\x00esc\x1bdel\x7f", "pässwörd,123456", strings.Repeat("\x01", 128)} {
@@ -57,7 +57,7 @@ func TestDecideSendsWhatTheDeviceSaid(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v (%v)", password, err, tenant.Failures())
 		}
-		if d.Result != netauth.Allow || d.Class != "c1" || !slices.Equal(d.FilterIDs, []string{"a", "b"}) || d.SessionTimeout != 60 {
+		if d.Result != netauth.Allow || d.Attributes.Class != "c1" || !slices.Equal(d.Attributes.FilterIDs, []string{"a", "b"}) || d.Attributes.SessionTimeout != 60 {
 			t.Fatalf("decision %+v", d)
 		}
 		all := tenant.Decides()
@@ -78,7 +78,7 @@ func TestRequestsThatCannotBeSent(t *testing.T) {
 		"invalid_user_name": func(r *netauth.Request) { r.Username = "a\xff" },
 		"missing_password":  func(r *netauth.Request) { r.Password = nil },
 		"invalid_password":  func(r *netauth.Request) { r.Password = []byte("a\xff") },
-		"invalid_state":     func(r *netauth.Request) { r.State = "a\x00" },
+		"invalid_state":     func(r *netauth.Request) { r.State = "a b" },
 	} {
 		r := ask("pw")
 		edit(&r)
@@ -115,6 +115,7 @@ func TestDecisionsThatDoNotCount(t *testing.T) {
 	}{
 		"off":    {func(b *netauthtest.Behavior) { b.Off = true }, "not_enabled"},
 		"down":   {func(b *netauthtest.Behavior) { b.Down = true }, "network"},
+		"400":    {func(b *netauthtest.Behavior) { b.Status = 400 }, "bad_request"},
 		"500":    {func(b *netauthtest.Behavior) { b.Status = 500 }, "tenant_error"},
 		"429":    {func(b *netauthtest.Behavior) { b.Status = 429 }, "tenant_busy"},
 		"204":    {func(b *netauthtest.Behavior) { b.Status = 204 }, "unexpected_status"},
@@ -151,9 +152,13 @@ func TestDecisionsThatDoNotCount(t *testing.T) {
 		}, "bad_challenge"},
 		"five filters":    {attr(map[string]any{"filter_id": []string{"a", "b", "c", "d", "e"}}), "bad_attributes"},
 		"long filter":     {attr(map[string]any{"filter_id": []string{strings.Repeat("a", 65)}}), "bad_attributes"},
-		"filter not list": {attr(map[string]any{"filter_id": "a"}), "bad_signature"},
+		"filter not list": {attr(map[string]any{"filter_id": "a"}), "bad_attributes"},
 		"long class":      {attr(map[string]any{"class": strings.Repeat("a", 129)}), "bad_attributes"},
 		"zero timeout":    {attr(map[string]any{"session_timeout": 0}), "bad_attributes"},
+		"an older tenant": {func(b *netauthtest.Behavior) { b.Old = true }, "bad_request"},
+		"wire 1.0":        {edit("wire", "1.0"), "wire_mismatch"},
+		"wire 1.2":        {edit("wire", "1.2"), "wire_mismatch"},
+		"no wire":         {edit("wire", nil), "wire_mismatch"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tenant, client := start(t)
@@ -247,7 +252,7 @@ func TestDevices(t *testing.T) {
 			bad(func(d *netauthtest.Device) { d.MFAMode = "none" }),
 		}
 	})
-	devices, invalid, err := c.Devices(context.Background())
+	devices, invalid, err := c.Devices(context.Background(), nil)
 	if err != nil || invalid != 6 || len(devices) != 1 || devices[0].ID != "nd_1" || !devices[0].Enabled || devices[0].MFAMode != netauth.MFAChallenge {
 		t.Fatalf("%+v %d %v", devices, invalid, err)
 	}
@@ -263,13 +268,13 @@ func TestDevices(t *testing.T) {
 	}
 	for name, list := range map[string][]netauthtest.Device{"201 devices": many, "one id twice": {good, good}} {
 		tenant.Set(func(b *netauthtest.Behavior) { b.Devices = list })
-		if _, _, err := c.Devices(context.Background()); netauth.Reason(err) != "bad_device_list" {
+		if _, _, err := c.Devices(context.Background(), nil); netauth.Reason(err) != "bad_device_list" {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	// The largest list the contract allows fits.
 	tenant.Set(func(b *netauthtest.Behavior) { b.Devices = many[:200] })
-	if devices, _, err := c.Devices(context.Background()); err != nil || len(devices) != 200 {
+	if devices, _, err := c.Devices(context.Background(), nil); err != nil || len(devices) != 200 {
 		t.Errorf("200 devices: %d, %v", len(devices), err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/netip"
 	"sync"
@@ -60,15 +61,18 @@ const (
 // Tenant decides sign-ins and lists devices (*netauth.Client).
 type Tenant interface {
 	Decide(ctx context.Context, r netauth.Request) (*netauth.Decision, error)
-	Devices(ctx context.Context) (devices []netauth.Device, invalid int, err error)
+	// Devices also reports, by device id, why this host does not serve some
+	// of the devices listed before.
+	Devices(ctx context.Context, notServed map[string]string) (devices []netauth.Device, invalid int, err error)
 }
 
 // Reporter receives counts and codes for the status registry.
 type Reporter interface {
 	RadiusListening(on bool)
-	// RadiusDevices follows every refresh of the device list; errKind is ""
-	// when the tenant confirmed it.
-	RadiusDevices(listed, served, invalid int, errKind string)
+	// RadiusDevices follows every refresh of the device list. notServed has
+	// the reason code of each listed device that is not served; errKind is ""
+	// when the tenant confirmed the list.
+	RadiusDevices(listed, served, invalid int, notServed map[string]string, errKind string)
 	// RadiusResult follows every request that was not dropped. reason is a
 	// code with ResultRefused and ResultNoAnswer, else "".
 	RadiusResult(result, reason string)
@@ -77,10 +81,10 @@ type Reporter interface {
 
 type nopReporter struct{}
 
-func (nopReporter) RadiusListening(bool)                {}
-func (nopReporter) RadiusDevices(int, int, int, string) {}
-func (nopReporter) RadiusResult(string, string)         {}
-func (nopReporter) RadiusDropped(string)                {}
+func (nopReporter) RadiusListening(bool)                                   {}
+func (nopReporter) RadiusDevices(int, int, int, map[string]string, string) {}
+func (nopReporter) RadiusResult(string, string)                            {}
+func (nopReporter) RadiusDropped(string)                                   {}
 
 // Options configures a Server.
 type Options struct {
@@ -309,12 +313,15 @@ func (s *Server) handle(ctx context.Context, datagram []byte, from netip.AddrPor
 func (s *Server) work(ctx context.Context, p *wire.Packet, dev *device, from netip.AddrPort, key requestKey) {
 	start := time.Now()
 	method := p.Method()
-	code, attrs, result, reason := s.decide(ctx, p, dev, method)
+	o := s.decide(ctx, p, dev, method)
 	var answer []byte
-	if result != ResultNoAnswer {
+	if o.result != ResultNoAnswer {
 		var err error
-		if answer, err = wire.Response(code, p, dev.secret, attrs...); err != nil {
-			answer, result, reason = nil, ResultNoAnswer, "answer_too_large"
+		if answer, err = wire.Response(o.code, p, dev.secret, o.attrs...); err != nil {
+			o = noAnswer("answer_too_large")
+			if !errors.Is(err, wire.ErrTooLarge) {
+				o = noAnswer("bad_attributes")
+			}
 		}
 	}
 	p.Wipe()
@@ -323,25 +330,41 @@ func (s *Server) work(ctx context.Context, p *wire.Packet, dev *device, from net
 		s.send(answer, from)
 	}
 	level := slog.LevelInfo
-	if result == ResultNoAnswer {
+	if o.result == ResultNoAnswer {
 		level = slog.LevelWarn
 	}
-	args := []any{"event", "radius_decision", "device_id", dev.ID, "result", result, "duration_ms", time.Since(start).Milliseconds(),
+	args := []any{"event", "radius_decision", "device_id", dev.ID, "result", o.result, "duration_ms", time.Since(start).Milliseconds(),
 		"method", string(method), "mfa", dev.MFAMode}
-	if reason != "" {
-		args = append(args, "reason", reason)
+	if o.reason != "" {
+		args = append(args, "reason", o.reason)
+	}
+	if o.prompt != "" {
+		args = append(args, "prompt", o.prompt)
 	}
 	s.log.Log(context.Background(), level, "network sign-in", args...)
-	s.reporter.RadiusResult(result, reason)
+	s.reporter.RadiusResult(o.result, o.reason)
 }
 
-// decide returns the packet type and attributes of the answer. Only the
-// tenant's verified allow leads to an Access-Accept.
-func (s *Server) decide(ctx context.Context, p *wire.Packet, dev *device, method wire.Method) (code wire.Code, attrs []wire.Attribute, result, reason string) {
-	reject := []wire.Attribute{{Type: wire.ReplyMessage, Value: []byte(netauth.RefusedText)}}
-	refuse := func(reason string) (wire.Code, []wire.Attribute, string, string) {
-		return wire.AccessReject, reject, ResultRefused, reason
-	}
+// outcome is what becomes of one request. The packet type and attributes
+// count only when result is not ResultNoAnswer.
+type outcome struct {
+	code           wire.Code
+	attrs          []wire.Attribute
+	result, reason string
+	// prompt is the tenant's prompt code, for the log.
+	prompt string
+}
+
+func noAnswer(reason string) outcome { return outcome{result: ResultNoAnswer, reason: reason} }
+
+func reject(result, reason, text string) outcome {
+	return outcome{code: wire.AccessReject, attrs: []wire.Attribute{{Type: wire.ReplyMessage, Value: []byte(text)}}, result: result, reason: reason}
+}
+
+// decide returns the answer to a request. Only the tenant's verified allow
+// leads to an Access-Accept.
+func (s *Server) decide(ctx context.Context, p *wire.Packet, dev *device, method wire.Method) outcome {
+	refuse := func(reason string) outcome { return reject(ResultRefused, reason, netauth.RefusedText) }
 	switch method {
 	case wire.MethodPAP:
 	case wire.MethodNone:
@@ -368,26 +391,77 @@ func (s *Server) decide(ctx context.Context, p *wire.Packet, dev *device, method
 	defer cancel()
 	d, err := s.tenant.Decide(ctx, r)
 	if err != nil {
-		return 0, nil, ResultNoAnswer, netauth.Reason(err)
+		return noAnswer(netauth.Reason(err))
 	}
 	switch d.Result {
 	case netauth.Allow:
-		if d.Class != "" {
-			attrs = append(attrs, wire.Attribute{Type: wire.Class, Value: []byte(d.Class)})
+		attrs, ok := acceptAttributes(&d.Attributes)
+		if !ok {
+			return noAnswer("bad_attributes")
 		}
-		for _, f := range d.FilterIDs {
-			attrs = append(attrs, wire.Attribute{Type: wire.FilterID, Value: []byte(f)})
-		}
-		if d.SessionTimeout != 0 {
-			attrs = append(attrs, wire.Attribute{Type: wire.SessionTimeout, Value: wire.Uint32(d.SessionTimeout)})
-		}
-		return wire.AccessAccept, attrs, ResultAllow, ""
+		return outcome{code: wire.AccessAccept, attrs: attrs, result: ResultAllow}
 	case netauth.Deny:
-		return wire.AccessReject, reject, ResultDeny, ""
+		return reject(ResultDeny, "", d.Text)
 	case netauth.Challenge:
-		return wire.AccessChallenge, []wire.Attribute{{Type: wire.State, Value: []byte(d.State)}, {Type: wire.ReplyMessage, Value: []byte(d.Text)}}, ResultChallenge, ""
+		return outcome{code: wire.AccessChallenge, result: ResultChallenge, prompt: d.Prompt,
+			attrs: []wire.Attribute{{Type: wire.State, Value: []byte(d.State)}, {Type: wire.ReplyMessage, Value: []byte(d.Text)}}}
 	}
-	return 0, nil, ResultNoAnswer, "bad_decision"
+	return noAnswer("bad_decision")
+}
+
+var serviceTypes = map[string]uint32{
+	netauth.ServiceTypeLogin:          wire.ServiceLogin,
+	netauth.ServiceTypeFramed:         wire.ServiceFramed,
+	netauth.ServiceTypeAdministrative: wire.ServiceAdministrative,
+	netauth.ServiceTypeNASPrompt:      wire.ServiceNASPrompt,
+}
+
+// acceptAttributes returns the attributes of an Access-Accept in the order
+// that the wire format fixes. It is false when one cannot be encoded: an
+// Accept never goes out without an attribute that belongs to it.
+func acceptAttributes(a *netauth.Attributes) (attrs []wire.Attribute, ok bool) {
+	add := func(t wire.AttrType, v []byte) { attrs = append(attrs, wire.Attribute{Type: t, Value: v}) }
+	if a.Class != "" {
+		add(wire.Class, []byte(a.Class))
+	}
+	for _, c := range a.ClassExtra {
+		add(wire.Class, []byte(c))
+	}
+	for _, f := range a.FilterIDs {
+		add(wire.FilterID, []byte(f))
+	}
+	if a.SessionTimeout != 0 {
+		add(wire.SessionTimeout, wire.Uint32(a.SessionTimeout))
+	}
+	if a.IdleTimeout != 0 {
+		add(wire.IdleTimeout, wire.Uint32(a.IdleTimeout))
+	}
+	if a.ServiceType != "" {
+		v, known := serviceTypes[a.ServiceType]
+		if !known {
+			return nil, false
+		}
+		add(wire.ServiceType, wire.Uint32(v))
+	}
+	if a.VLAN != "" {
+		vlan, err := wire.VLAN(a.VLAN)
+		if err != nil {
+			return nil, false
+		}
+		attrs = append(attrs, vlan...)
+	}
+	for _, v := range a.Vendor {
+		value := []byte(v.Text)
+		if v.Integer {
+			value = wire.Uint32(v.Number)
+		}
+		attr, err := wire.Vendor(v.Vendor, v.Type, value)
+		if err != nil {
+			return nil, false
+		}
+		attrs = append(attrs, attr)
+	}
+	return attrs, true
 }
 
 func text(p *wire.Packet, t wire.AttrType) string {
@@ -478,7 +552,7 @@ func (s *Server) refresh(ctx context.Context) {
 	// The list is as old as the question, not as the answer.
 	asked := s.now()
 	callCtx, cancel := context.WithTimeout(ctx, netauth.Timeout)
-	devices, invalid, err := s.tenant.Devices(callCtx)
+	devices, invalid, err := s.tenant.Devices(callCtx, s.notServed)
 	cancel()
 	if ctx.Err() != nil {
 		return
@@ -492,7 +566,7 @@ func (s *Server) refresh(ctx context.Context) {
 	}
 	served := s.match()
 	s.table.Store(&table{served: served, confirmedAt: confirmedAt})
-	s.reporter.RadiusDevices(len(s.listed), len(served), s.invalid, errKind)
+	s.reporter.RadiusDevices(len(s.listed), len(served), s.invalid, maps.Clone(s.notServed), errKind)
 	switch {
 	case errKind != "" && errKind != s.lastErrKind:
 		s.log.Warn("the device list could not be refreshed", "event", "radius_devices_failed", "error_kind", errKind)
