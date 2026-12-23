@@ -610,7 +610,21 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum --check --ignore-missing SHA256SUMS)
-          "${HELM}" push "dist/sigilen-agentd_${VERSION}_chart.tgz" "oci://${CHARTS}" 2>&1 | tee push.log
+          # helm uploads the manifest by digest, then reads it back to tag it.
+          # ghcr.io can answer "not found" to that read for a moment. The same
+          # file gives the same digest, so another push finds the manifest and
+          # only adds the tag.
+          for attempt in 1 2 3 4 5; do
+            if "${HELM}" push "dist/sigilen-agentd_${VERSION}_chart.tgz" "oci://${CHARTS}" 2>&1 | tee push.log; then
+              break
+            fi
+            if [ "${attempt}" = 5 ] || ! grep -q 'failed to perform "Tag" on destination: .*not found' push.log; then
+              echo "::error::helm push failed"
+              exit 1
+            fi
+            echo "The registry does not show the manifest yet; trying again (${attempt})."
+            sleep 10
+          done
           digest="$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' push.log)"
           if [ -z "${digest}" ]; then
             echo "::error::helm push reported no digest"

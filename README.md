@@ -143,7 +143,7 @@ Never sent: directory passwords in readable form, the directory service account'
 
 ## Status
 
-Before 1.0: only the latest release receives fixes. Releases are on the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page. The deb and rpm packages, the Helm chart and the Windows service are part of releases from 0.1.2.
+Before 1.0: only the latest release receives fixes. Releases are on the [Releases](https://github.com/Tanver-Hasan/sigilen-agentd/releases) page. The deb and rpm packages, the Helm chart and the Windows service are part of releases from 0.1.3.
 
 ## Install
 
@@ -1391,7 +1391,7 @@ The agent never updates itself: each host runs the version you gave it until you
 | Docker | Start the container from `ghcr.io/tanver-hasan/sigilen-agentd@sha256:<digest>`, never from `latest`. | Start it from the old digest, with the same volume. |
 | Windows service | Keep each release's archive. | Stop the service, copy the old archive's files back, start it. |
 
-A pre-release such as `0.2.0-rc.1` is `0.2.0~rc.1` as a package version, so the final release sorts after it. The Helm chart and the Windows service need agent 0.1.2 or later: do not roll them back further than that.
+A pre-release such as `0.2.0-rc.1` is `0.2.0~rc.1` as a package version, so the final release sorts after it. The Helm chart and the Windows service need agent 0.1.3 or later: do not roll them back further than that.
 
 ### Move to another host or re-enroll
 
