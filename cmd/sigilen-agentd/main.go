@@ -35,6 +35,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/enroll"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/healthreport"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/routeproxy"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
@@ -81,6 +82,8 @@ func main() {
 		err = cmdService(os.Args[2:])
 	case "bridge":
 		err = cmdBridge(os.Args[2:], os.Stdout)
+	case "radius":
+		err = cmdRadius(os.Args[2:], os.Stdout)
 	case "config":
 		err = cmdConfig(os.Args[2:], os.Stdout)
 	case "version", "--version", "-v":
@@ -123,12 +126,12 @@ Usage:
   sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>] [--skip-if-enrolled]
   sigilen-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
   sigilen-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
-                        [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
+                        [--radius-config <path>] [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
                         [--status-listen <addr>] [--tunnel-metrics <addr|auto>] [--console-listen <addr>]
                         [--log-level debug|info|warn|error]
   sigilen-agentd status [--state <path>] [--json] [--live]
   sigilen-agentd doctor [--transport <path>] [--state <path>] [--control-plane <url>]
-                        [--bridge-config <path>] [--json] [--verbose]
+                        [--bridge-config <path>] [--radius-config <path>] [--json] [--verbose]
   sigilen-agentd bundle [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
   sigilen-agentd diag   [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
                         [--json] [--quick] [--no-directory] [--duration <15s..60s>]
@@ -140,6 +143,12 @@ Usage:
   sigilen-agentd directory verify --bridge-config <path> --login <value> [--password-file <path|->]
                         [--groups none|direct|nested] [--attributes a,b] [--json]
   sigilen-agentd bridge key show|rotate [--state <path>] [--bridge-config <path>] [--json]
+  sigilen-agentd radius client add <device-id> [--rotate] [--state <path>]
+  sigilen-agentd radius client list [--state <path>] [--json]
+  sigilen-agentd radius client remove <device-id> [--state <path>]
+  sigilen-agentd radius test --device <device-id> --user <name> [--password-file <path|->] [--code-file <path|->]
+                        [--radius-config <path>] [--state <path>]
+  sigilen-agentd radius key show|rotate [--state <path>] [--json]
   sigilen-agentd config show [--bridge-config <path>] [--state <path>]
   sigilen-agentd service run --log-file <path> [run flags]   (Windows service manager only)
   sigilen-agentd version
@@ -237,6 +246,7 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	statePath := fs.String("state", "", "state file path")
 	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else sigilen-transport beside sigilen-agentd, else on PATH)")
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file (JSON); empty leaves the bridge off")
+	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), radiusConfigUsage)
 	statusListen := fs.String("status-listen", statusapi.DefaultListen, "loopback address of the local status listener; empty disables it")
 	tunnelMetrics := fs.String("tunnel-metrics", supervisor.MetricsAuto, "loopback address for the connector transport's metrics listener, or auto for a free port")
 	consoleListen := fs.String("console-listen", os.Getenv("SIGILEN_CONSOLE_LISTEN"), "loopback address of the local admin console (for example 127.0.0.1:7394); empty leaves it off")
@@ -426,6 +436,16 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 		slog.Info("directory bridge enabled", "event", "agentd_bridge_enabled", "connector_id", state.ConnectorID)
 	}
 
+	// RADIUS interface: off unless a config is given. Like the bridge, a
+	// config or listener that does not work stops the run.
+	var radiusIf *radiusInterface
+	if *radiusConfig != "" {
+		if radiusIf, err = startRadius(ctx, *radiusConfig, filepath.Dir(path), state.ConnectorID, reg); err != nil {
+			return fmt.Errorf("%w (unset --radius-config / SIGILEN_RADIUS_CONFIG to disable the RADIUS interface)", err)
+		}
+		defer radiusIf.stop()
+	}
+
 	// Heartbeat with the health report. Started after the bridge is set up,
 	// so the first report already describes it.
 	// lastReport keeps the health report last built for a heartbeat, for the
@@ -436,6 +456,9 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	sender.SetTick(func() { reg.LoopTick(status.LoopHeartbeat) })
 	if responseKeys != nil {
 		sender.SetResponseKeysHook(responseKeysHook(reg, responseKeys))
+	}
+	if radiusIf != nil {
+		sender.SetInterfaceKeysHook(radiusIf.keysHook())
 	}
 	go sender.Run(hbCtx, func() heartbeat.Payload {
 		// The full health report, clamped to the control plane's contract,
@@ -459,6 +482,9 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 			reportResponseKeys(reg, responseKeys)
 			p.BridgeResponseKeys = heartbeatResponseKeys(responseKeys.Keys())
 		}
+		if radiusIf != nil {
+			p.InterfaceKeys = radiusIf.heartbeatKeys()
+		}
 		return p
 	})
 
@@ -481,7 +507,7 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 				return doctor.Run(ctx, doctor.Options{
 					Transport: sup.Binary(), TransportSource: transport.Source, ControlPlane: state.ControlPlane, ConnectorID: state.ConnectorID,
 					StateDir: filepath.Dir(path), StatePath: path,
-					Bridge: bcfg, WithSecrets: bcfg != nil,
+					Bridge: bcfg, WithSecrets: bcfg != nil, RadiusConfig: *radiusConfig,
 				})
 			},
 			WriteBundle: func(ctx context.Context, w io.Writer) error {
@@ -710,12 +736,13 @@ func cmdDoctor(args []string) error {
 	statePath := fs.String("state", "", "state file path (its control plane URL and connector id are used; no secret is read)")
 	controlPlane := fs.String("control-plane", "", "control plane base URL (default: the enrolled one from the state file, else SIGILEN_CONTROL_PLANE)")
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file to check")
+	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), "RADIUS interface config file to check")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	tb := resolveTransport()
-	opts := doctor.Options{Transport: tb.Path, TransportSource: tb.Source, BridgeConfig: *bridgeConfig, WithSecrets: true}
+	opts := doctor.Options{Transport: tb.Path, TransportSource: tb.Source, BridgeConfig: *bridgeConfig, RadiusConfig: *radiusConfig, WithSecrets: true}
 	if path, err := statePathOrDefault(*statePath); err == nil {
 		opts.StateDir, opts.StatePath = filepath.Dir(path), path
 		if pub, err := config.LoadPublic(path); err == nil {

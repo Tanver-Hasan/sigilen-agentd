@@ -26,7 +26,11 @@ In scope as well: the third-party components bundled with the agent (see [THIRD_
 
 ## Protecting the agent's files
 
-The agent keeps its secrets (transport credential and agent credential in the state file, the bridge's password-encryption key `bridge-hpke.key`, the account reference key `bridge-account-ref.key`, and the local `status.token` and `console.token`) in files that only the agent's account and administrators can read: mode 0600 on Linux, and on Windows a protected access list for SYSTEM, Administrators and the agent's account, set when each file is created. It refuses to load a state file or key that anyone else can read or change. Run `sigilen-agentd doctor` to check them and the bind password file you provide; it prints the command that fixes any of them. If one of these files was readable by others, also rotate the key (`sigilen-agentd bridge key rotate`) or re-enroll. See [THREAT-MODEL.md](THREAT-MODEL.md) T14.
+The agent keeps its secrets (transport credential and agent credential in the state file, the bridge's password-encryption key `bridge-hpke.key`, the account reference key `bridge-account-ref.key`, the network login key `netauth-interface.key`, the RADIUS shared secrets in `radius-clients`, and the local `status.token` and `console.token`) in files that only the agent's account and administrators can read: mode 0600 on Linux, and on Windows a protected access list for SYSTEM, Administrators and the agent's account, set when each file is created. It refuses to load a state file or key that anyone else can read or change. Run `sigilen-agentd doctor` to check them and the bind password file you provide; it prints the command that fixes any of them. If one of these files was readable by others, also rotate the key (`sigilen-agentd bridge key rotate`) or re-enroll. See [THREAT-MODEL.md](THREAT-MODEL.md) T14.
+
+## The RADIUS interface
+
+The RADIUS interface (preview) is off by default. It is the agent's only listener that is not limited to loopback addresses, and the only part that uses MD5, because the RADIUS protocol does (RFC 2865 and RFC 3579). Both are recorded decisions of 23 December 2026. MD5 protects the path between a network device and the agent only as far as the shared secret is random and that path is trusted, so keep it on a management network. Sign-in decisions never rest on MD5 alone: they are made by the tenant, signed with ES256, and verified for exactly the request that was sent. See [THREAT-MODEL.md](THREAT-MODEL.md) T17.
 
 ## Verifying what you run
 

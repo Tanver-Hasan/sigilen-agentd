@@ -7,9 +7,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -202,6 +204,8 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 			detail, p.Requests.Forwarded, p.Requests.Refused, p.Requests.UpstreamFailed))
 	}
 
+	writeRadiusLines(line, &s.Radius, now)
+
 	b := s.Bridge
 	if !b.Enabled {
 		line("bridge", "off", "not configured")
@@ -273,6 +277,53 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 	auth += fmt.Sprintf("; %d in progress, %d user(s) paused, last ok %s", b.Authentications.InFlight, b.Authentications.ThrottledUsers, ago(b.Authentications.LastSuccessAt, now))
 	line("sign-ins", "ok", auth)
 	line("lockout", lockoutWord(b.Lockout), lockoutDetail(b.Lockout))
+}
+
+func writeRadiusLines(line func(name, state, detail string), r *status.Radius, now time.Time) {
+	switch {
+	case !r.Enabled:
+		line("radius", "off", "not configured")
+		return
+	case !r.Listening:
+		line("radius", "not serving", r.Listen)
+	case !r.Serving:
+		line("radius", "refusing", fmt.Sprintf("%s, no device is served: device list confirmed %s", r.Listen, ago(r.ListConfirmedAt, now)))
+	default:
+		line("radius", "ok", fmt.Sprintf("%s, %d of %d listed device(s) served, list confirmed %s", r.Listen, r.DevicesServed, r.DevicesListed, ago(r.ListConfirmedAt, now)))
+	}
+	if r.ListErrorKind != "" || r.DevicesInvalid > 0 {
+		detail := fmt.Sprintf("%d unusable list entries", r.DevicesInvalid)
+		if r.ListErrorKind != "" {
+			detail += ", last refresh failed (" + r.ListErrorKind + ")"
+		}
+		line("radius list", "attention", detail)
+	}
+	q := r.Requests
+	requests := "answered or refused: " + countList(q.ByResult)
+	if len(q.NoAnswerByReason) > 0 {
+		requests += "; no answer: " + countList(q.NoAnswerByReason)
+	}
+	line("radius calls", "-", requests+"; dropped: "+countList(q.DroppedByReason)+"; last allow "+ago(q.LastAllowAt, now))
+	key := "none yet"
+	if k := r.InterfaceKey; k.KID != "" {
+		key = "kid " + k.KID + ", created " + ago(k.CreatedAt, now)
+		if k.SigningKID != "" && k.SigningKID != k.KID {
+			key += "; signing with " + k.SigningKID + " until the control plane confirms the current key"
+		}
+	}
+	line("radius key", word(r.InterfaceKey.KID != ""), key)
+}
+
+// countList formats counts by code, sorted: "allow 3, deny 1".
+func countList(m map[string]uint64) string {
+	if len(m) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, len(m))
+	for _, c := range slices.Sorted(maps.Keys(m)) {
+		parts = append(parts, fmt.Sprintf("%s %d", c, m[c]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // lockoutWord is "ok" when the directory's lockout policy was read (or the

@@ -15,6 +15,9 @@ const (
 	LoopSupervisor = "supervisor"
 	LoopHeartbeat  = "heartbeat"
 	LoopRouteSync  = "route_sync"
+	// LoopRadiusDevices refreshes the RADIUS device list; registered only
+	// with a RADIUS config.
+	LoopRadiusDevices = "radius_devices"
 )
 
 type loopState struct {

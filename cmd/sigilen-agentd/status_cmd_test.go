@@ -202,7 +202,7 @@ func TestStatusTextShowsEveryDependency(t *testing.T) {
 	if !found {
 		t.Fatalf("no next steps:\n%s", text)
 	}
-	if n := strings.Count(deps, "\n"); n != 12 {
+	if n := strings.Count(deps, "\n"); n != 13 {
 		t.Fatalf("%d dependency lines:\n%s", n, text)
 	}
 	for _, code := range []string{status.ReasonHeartbeatFailing, status.ReasonLDAPUnreachable} {

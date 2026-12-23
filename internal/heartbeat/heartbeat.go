@@ -5,7 +5,7 @@
 // token; every field optional, unknown keys ignored by the control plane):
 //
 //	{"version": "<= 64 chars", "health": Health, "bridge_keys": [BridgeKey, ...],
-//	 "bridge_response_keys": [BridgeResponseKey, ...]}
+//	 "bridge_response_keys": [BridgeResponseKey, ...], "interface_keys": [InterfaceKey, ...]}
 //
 // bridge_keys (at most two entries, omitted when the bridge has no key) is
 // the directory bridge's HPKE public key for password encryption, and
@@ -34,6 +34,14 @@
 // fetched over the tunnel could be substituted by whoever forges the
 // responses. A control plane that does not know the member ignores it.
 //
+// interface_keys (at most two entries, omitted when network login is not
+// configured) is the agent's ES256 interface key, which signs its own
+// requests to the tenant (packages netauth and ifkey), and during its grace
+// period the rotated-out key:
+//
+//	{"kid": "<RFC 7638 JWK thumbprint, SHA-256, base64url>",
+//	 "jwk": {"kty": "EC", "crv": "P-256", "x": "...", "y": "..."}, "created_at": "<RFC 3339>"}
+//
 // health.tunnel carries {"ready", "connections", "cloudflared_version"}.
 // The last is the connector transport's x.y.z version under the name the
 // control plane's schema uses today; it goes from agent to service only and
@@ -42,12 +50,14 @@
 //
 // The response is 200 {"ok": true, "health": "stored" | "rejected" | "absent",
 // "version_status": {"state", "minimum", "latest"},
-// "bridge_response_keys": "stored" | "unchanged" | "rejected" | "absent" | "cleared"}
+// "bridge_response_keys": "stored" | "unchanged" | "rejected" | "absent" | "cleared",
+// "interface_keys": the same words}
 // (400 only for an invalid version). bridge_response_keys says what happened
 // to the response-signing keys this heartbeat sent: "stored" (saved) and
 // "unchanged" (already held) confirm them, and the bridge then signs with the
 // newest confirmed key (package respkey); any other value, or none from an
-// older control plane ("unknown"), confirms nothing. A "health" of
+// older control plane ("unknown"), confirms nothing. interface_keys means the
+// same for the interface keys. A "health" of
 // "rejected" means the heartbeat counted and only the health report was
 // dropped. version_status judges the version this heartbeat sent against
 // the range the control plane supports: state "current" | "update_available"
@@ -79,6 +89,8 @@ type Payload struct {
 	BridgeKeys []BridgeKey `json:"bridge_keys,omitempty"`
 	// BridgeResponseKeys are the bridge's response-signing public keys.
 	BridgeResponseKeys []BridgeResponseKey `json:"bridge_response_keys,omitempty"`
+	// InterfaceKeys are the network login interface's public keys.
+	InterfaceKeys []InterfaceKey `json:"interface_keys,omitempty"`
 }
 
 // MaxBridgeKeys bounds Payload.BridgeKeys.
@@ -108,6 +120,26 @@ type BridgeResponseKey struct {
 	Y         string `json:"y"`
 	CreatedAt int64  `json:"created_at"`
 	NotAfter  *int64 `json:"not_after"`
+}
+
+// MaxInterfaceKeys bounds Payload.InterfaceKeys.
+const MaxInterfaceKeys = 2
+
+// InterfaceKey is one published interface public key (ES256; kid is the RFC
+// 7638 thumbprint).
+type InterfaceKey struct {
+	KID string       `json:"kid"`
+	JWK InterfaceJWK `json:"jwk"`
+	// CreatedAt is RFC 3339 in UTC, whole seconds.
+	CreatedAt string `json:"created_at"`
+}
+
+// InterfaceJWK is an interface key's public JWK.
+type InterfaceJWK struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
 }
 
 // Health is the contract's health object. Build it with package
@@ -179,7 +211,7 @@ const (
 	ResultUnknown  = "unknown"
 )
 
-// Results of the response's bridge_response_keys member. Stored and
+// Results of the response's bridge_response_keys and interface_keys members. Stored and
 // Unchanged mean the control plane holds exactly the keys this heartbeat
 // sent (KeysAccepted).
 const (
@@ -191,7 +223,7 @@ const (
 	KeysResultUnknown   = "unknown"
 )
 
-// KeysAccepted reports whether a bridge_response_keys result confirms the
+// KeysAccepted reports whether such a result confirms the
 // keys the heartbeat sent.
 func KeysAccepted(result string) bool {
 	return result == KeysResultStored || result == KeysResultUnchanged
@@ -233,7 +265,8 @@ type Sender struct {
 	onTick       func()
 	now          func() time.Time
 
-	onResponseKeys func(kids []string, result string)
+	onResponseKeys  func(kids []string, result string)
+	onInterfaceKeys func(kids []string, result string)
 
 	lastRejectedWarn time.Time
 	lastVersionState string
@@ -283,6 +316,10 @@ func (s *Sender) SetTick(f func()) { s.onTick = f }
 // the response's bridge_response_keys result (one of the KeysResult*
 // constants; anything else is KeysResultUnknown). Call it before Run.
 func (s *Sender) SetResponseKeysHook(f func(kids []string, result string)) { s.onResponseKeys = f }
+
+// SetInterfaceKeysHook is SetResponseKeysHook for interface_keys. Call it
+// before Run.
+func (s *Sender) SetInterfaceKeysHook(f func(kids []string, result string)) { s.onInterfaceKeys = f }
 
 // SetReporter sets the outcome reporter. Call it before Run.
 func (s *Sender) SetReporter(r Reporter) { s.reporter = r }
@@ -348,13 +385,23 @@ func (s *Sender) send(ctx context.Context, payload Payload) {
 	if len(payload.BridgeResponseKeys) > MaxBridgeResponseKeys {
 		payload.BridgeResponseKeys = payload.BridgeResponseKeys[:MaxBridgeResponseKeys]
 	}
-	status, errKind, result, version, respKeys, skew, rtt := s.post(ctx, payload)
+	if len(payload.InterfaceKeys) > MaxInterfaceKeys {
+		payload.InterfaceKeys = payload.InterfaceKeys[:MaxInterfaceKeys]
+	}
+	status, errKind, ans, skew, rtt := s.post(ctx, payload)
 	if errKind == "" && s.onResponseKeys != nil && len(payload.BridgeResponseKeys) > 0 && ctx.Err() == nil {
 		kids := make([]string, 0, len(payload.BridgeResponseKeys))
 		for _, k := range payload.BridgeResponseKeys {
 			kids = append(kids, k.KID)
 		}
-		s.onResponseKeys(kids, respKeys)
+		s.onResponseKeys(kids, ans.responseKeys)
+	}
+	if errKind == "" && s.onInterfaceKeys != nil && len(payload.InterfaceKeys) > 0 && ctx.Err() == nil {
+		kids := make([]string, 0, len(payload.InterfaceKeys))
+		for _, k := range payload.InterfaceKeys {
+			kids = append(kids, k.KID)
+		}
+		s.onInterfaceKeys(kids, ans.interfaceKeys)
 	}
 	if s.reporter == nil || ctx.Err() != nil {
 		return
@@ -366,24 +413,32 @@ func (s *Sender) send(ctx context.Context, payload Payload) {
 	if errKind != "" {
 		return
 	}
-	s.reporter.HealthReportResult(result)
-	s.reporter.AgentVersionStatus(version.State, version.Minimum, version.Latest)
+	s.reporter.HealthReportResult(ans.health)
+	s.reporter.AgentVersionStatus(ans.version.State, ans.version.Minimum, ans.version.Latest)
 	if skew != nil {
 		s.reporter.ClockSkew(*skew)
 	}
 }
 
-func (s *Sender) post(ctx context.Context, payload Payload) (status int, errKind, result string, version VersionStatus, respKeys string, skew *time.Duration, rtt time.Duration) {
+// answer is what a heartbeat's response said, sanitised.
+type answer struct {
+	health        string
+	version       VersionStatus
+	responseKeys  string
+	interfaceKeys string
+}
+
+func (s *Sender) post(ctx context.Context, payload Payload) (status int, errKind string, ans answer, skew *time.Duration, rtt time.Duration) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		slog.Error("heartbeat marshal failed", "event", "agentd_heartbeat_failed", "connector_id", s.connectorID, "error", err.Error())
-		return 0, "internal", "", VersionStatus{State: VersionUnknown}, KeysResultUnknown, nil, 0
+		return 0, "internal", answer{}, nil, 0
 	}
 	url := fmt.Sprintf("%s/connectors/%s/heartbeat", trimSlash(s.controlPlane), s.connectorID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		slog.Error("heartbeat request failed", "event", "agentd_heartbeat_failed", "connector_id", s.connectorID, "error", err.Error())
-		return 0, "internal", "", VersionStatus{State: VersionUnknown}, KeysResultUnknown, nil, 0
+		return 0, "internal", answer{}, nil, 0
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.agentToken)
@@ -395,24 +450,24 @@ func (s *Sender) post(ctx context.Context, payload Payload) (status int, errKind
 		if ctx.Err() == nil {
 			slog.Warn("heartbeat failed", "event", "agentd_heartbeat_failed", "connector_id", s.connectorID, "error_kind", kind, "error", err.Error())
 		}
-		return 0, kind, "", VersionStatus{State: VersionUnknown}, KeysResultUnknown, nil, 0
+		return 0, kind, answer{}, nil, 0
 	}
 	defer res.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
 	if res.StatusCode != http.StatusOK {
 		slog.Warn("heartbeat rejected", "event", "agentd_heartbeat_rejected", "connector_id", s.connectorID, "status", res.StatusCode)
-		return res.StatusCode, "http_status", "", VersionStatus{State: VersionUnknown}, KeysResultUnknown, nil, received.Sub(sent)
+		return res.StatusCode, "http_status", answer{}, nil, received.Sub(sent)
 	}
-	result, version, respKeys = parseResponse(raw)
-	s.logVersionChange(version)
-	if result == ResultRejected && (s.lastRejectedWarn.IsZero() || received.Sub(s.lastRejectedWarn) >= rejectedWarnEvery) {
+	ans = parseResponse(raw)
+	s.logVersionChange(ans.version)
+	if ans.health == ResultRejected && (s.lastRejectedWarn.IsZero() || received.Sub(s.lastRejectedWarn) >= rejectedWarnEvery) {
 		s.lastRejectedWarn = received
 		slog.Warn("control plane rejected the health report", "event", "agentd_health_rejected", "connector_id", s.connectorID)
 	}
 	if d, ok := MeasureSkew(sent, received, res.Header.Get("Date")); ok {
 		skew = &d
 	}
-	return res.StatusCode, "", result, version, respKeys, skew, received.Sub(sent)
+	return res.StatusCode, "", ans, skew, received.Sub(sent)
 }
 
 // logVersionChange logs the control plane's version judgement once each time
@@ -433,33 +488,38 @@ func (s *Sender) logVersionChange(v VersionStatus) {
 }
 
 // parseResponse reads {"health": "...", "version_status": {...},
-// "bridge_response_keys": "..."} defensively: an oversized, empty,
-// non-JSON or differently shaped body (an older control plane) gives
-// "unknown" for each.
-func parseResponse(raw []byte) (string, VersionStatus, string) {
-	unknown := VersionStatus{State: VersionUnknown}
+// "bridge_response_keys": "...", "interface_keys": "..."} defensively: an
+// oversized, empty, non-JSON or differently shaped body (an older control
+// plane) gives "unknown" for each.
+func parseResponse(raw []byte) answer {
+	unknown := answer{ResultUnknown, VersionStatus{State: VersionUnknown}, KeysResultUnknown, KeysResultUnknown}
 	if len(raw) == 0 || len(raw) > maxResponseBytes {
-		return ResultUnknown, unknown, KeysResultUnknown
+		return unknown
 	}
 	var doc struct {
 		Health             any `json:"health"`
 		VersionStatus      any `json:"version_status"`
 		BridgeResponseKeys any `json:"bridge_response_keys"`
+		InterfaceKeys      any `json:"interface_keys"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return ResultUnknown, unknown, KeysResultUnknown
-	}
-	keys := KeysResultUnknown
-	switch v, _ := doc.BridgeResponseKeys.(string); v {
-	case KeysResultStored, KeysResultUnchanged, KeysResultRejected, KeysResultAbsent, KeysResultCleared:
-		keys = v
+		return unknown
 	}
 	result := ResultUnknown
 	switch v, _ := doc.Health.(string); v {
 	case ResultStored, ResultRejected, ResultAbsent:
 		result = v
 	}
-	return result, parseVersionStatus(doc.VersionStatus), keys
+	return answer{result, parseVersionStatus(doc.VersionStatus), keysResult(doc.BridgeResponseKeys), keysResult(doc.InterfaceKeys)}
+}
+
+// keysResult is one of the KeysResult constants.
+func keysResult(v any) string {
+	switch s, _ := v.(string); s {
+	case KeysResultStored, KeysResultUnchanged, KeysResultRejected, KeysResultAbsent, KeysResultCleared:
+		return s
+	}
+	return KeysResultUnknown
 }
 
 func parseVersionStatus(v any) VersionStatus {

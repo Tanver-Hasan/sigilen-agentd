@@ -30,6 +30,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/respkey"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/ifkey"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/supervisor"
 )
@@ -132,6 +133,8 @@ type Options struct {
 	// variable was cleared from the environment when it was loaded. With
 	// WithSecrets it must come from bridge.LoadConfig.
 	Bridge *bridge.Config
+	// RadiusConfig is the RADIUS interface config path; "" skips its checks.
+	RadiusConfig string
 	// WithSecrets allows checks that need the bind password (bind and
 	// base-DN read). The support bundle runs without it, so the password is
 	// never read; those checks are then skipped.
@@ -147,7 +150,7 @@ type Options struct {
 	// StatePath is the state file ("" means state.json in StateDir). With
 	// StateDir it selects the file-access checks, which read metadata only
 	// and never a file's content: the state file, bridge-hpke.key,
-	// bridge-account-ref.key, status.token and console.token, and, with a
+	// bridge-account-ref.key, netauth-interface.key, status.token and console.token, and, with a
 	// bridge config, the bind password file.
 	StatePath string
 	// SkipEgress skips the transport and port-7844 checks (tests).
@@ -197,7 +200,7 @@ func Run(ctx context.Context, opts Options) []Report {
 		if statePath == "" {
 			statePath = filepath.Join(opts.StateDir, "state.json")
 		}
-		for _, p := range []string{statePath, filepath.Join(opts.StateDir, credkey.FileName), filepath.Join(opts.StateDir, accountref.FileName), filepath.Join(opts.StateDir, respkey.FileName),
+		for _, p := range []string{statePath, filepath.Join(opts.StateDir, credkey.FileName), filepath.Join(opts.StateDir, accountref.FileName), filepath.Join(opts.StateDir, respkey.FileName), filepath.Join(opts.StateDir, ifkey.FileName),
 			filepath.Join(opts.StateDir, statusapi.TokenFileName), filepath.Join(opts.StateDir, consoleTokenFileName)} {
 			if r, ok := fileAccessReport(filepath.Base(p), p); ok {
 				add(r)
@@ -206,6 +209,9 @@ func Run(ctx context.Context, opts Options) []Report {
 	}
 	if opts.BridgeConfig != "" || opts.Bridge != nil {
 		add(bridgeChecks(ctx, opts)...)
+	}
+	if opts.RadiusConfig != "" {
+		add(radiusChecks(ctx, opts)...)
 	}
 	return reports
 }
