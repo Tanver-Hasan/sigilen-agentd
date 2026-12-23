@@ -76,7 +76,7 @@ func radiusChecks(ctx context.Context, opts Options) []Report {
 		case err == nil:
 			_ = conn.Close()
 			return Report{Name: nameBind, Status: StatusOK, Detail: "the address is on this host and free (no agent listens there now)"}
-		case addressInUse(err) && agentListensOn(ctx, opts.StateDir, cfg.Addr()):
+		case addressInUse(err) && agentListensOn(ctx, opts.StateDir, cfg.Addr(), func(s *status.Snapshot) (bool, string) { return s.Radius.Listening, s.Radius.Listen }):
 			return Report{Name: nameBind, Status: StatusOK, Detail: "the running agent listens there"}
 		case addressInUse(err):
 			return Report{Name: nameBind, Status: StatusFail, Detail: "another program uses this UDP port",
@@ -103,20 +103,7 @@ func radiusChecks(ctx context.Context, opts Options) []Report {
 			}
 		}
 	}
-	reports = append(reports, timed(func() Report {
-		tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		n, err := reqauth.FetchJWKSLoopbackHTTP(tctx, cfg.Issuer, httpClient(opts, 5*time.Second))
-		if err != nil {
-			return Report{Name: nameTenant, Status: StatusFail, Detail: egress.ErrorKind(err) + ": " + innerError(err),
-				Hint: "allow outbound HTTPS to the tenant issuer; without it no RADIUS request gets an answer"}
-		}
-		host := cfg.Issuer
-		if u, err := url.Parse(cfg.Issuer); err == nil {
-			host = u.Host
-		}
-		return Report{Name: nameTenant, Status: StatusOK, Detail: fmt.Sprintf("%d ES256 key(s) from %s", n, host)}
-	}))
+	reports = append(reports, tenantKeys(ctx, opts, nameTenant, cfg.Issuer, "without it no RADIUS request gets an answer"))
 	return append(reports, timed(func() Report {
 		snap := runningAgent(ctx, opts.StateDir)
 		if snap == nil || !snap.Radius.Enabled {
@@ -168,9 +155,33 @@ func addressInUse(err error) bool {
 	return errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.Errno(10048)) || errors.Is(err, syscall.Errno(10013))
 }
 
-func agentListensOn(ctx context.Context, stateDir string, addr netip.AddrPort) bool {
+// agentListensOn reports whether the running agent's interface listens on
+// addr.
+func agentListensOn(ctx context.Context, stateDir string, addr netip.AddrPort, listener func(*status.Snapshot) (listening bool, listen string)) bool {
 	snap := runningAgent(ctx, stateDir)
-	return snap != nil && snap.Radius.Listening && snap.Radius.Listen == addr.String()
+	if snap == nil {
+		return false
+	}
+	listening, listen := listener(snap)
+	return listening && listen == addr.String()
+}
+
+// tenantKeys checks that the tenant's signing keys can be fetched.
+func tenantKeys(ctx context.Context, opts Options, name, issuer, otherwise string) Report {
+	return timed(func() Report {
+		tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		n, err := reqauth.FetchJWKSLoopbackHTTP(tctx, issuer, httpClient(opts, 5*time.Second))
+		if err != nil {
+			return Report{Name: name, Status: StatusFail, Detail: egress.ErrorKind(err) + ": " + innerError(err),
+				Hint: "allow outbound HTTPS to the tenant issuer; " + otherwise}
+		}
+		host := issuer
+		if u, err := url.Parse(issuer); err == nil {
+			host = u.Host
+		}
+		return Report{Name: name, Status: StatusOK, Detail: fmt.Sprintf("%d ES256 key(s) from %s", n, host)}
+	})
 }
 
 // runningAgent returns the status of the agent that runs with this state

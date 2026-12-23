@@ -59,7 +59,7 @@ const SetMarker = "[set, not included]"
 // KnownEnv is the list of environment variables environment.txt reports as
 // set or unset. Values are never read into the bundle.
 var KnownEnv = []string{
-	"SIGILEN_AGENTD_STATE", supervisor.EnvTransport, "SIGILEN_BRIDGE_CONFIG", "SIGILEN_RADIUS_CONFIG", "SIGILEN_CONTROL_PLANE",
+	"SIGILEN_AGENTD_STATE", supervisor.EnvTransport, "SIGILEN_BRIDGE_CONFIG", "SIGILEN_RADIUS_CONFIG", "SIGILEN_LDAP_CONFIG", "SIGILEN_CONTROL_PLANE",
 	"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "TUNNEL_METRICS", "TUNNEL_LOGLEVEL", "TUNNEL_TRANSPORT_PROTOCOL",
 }

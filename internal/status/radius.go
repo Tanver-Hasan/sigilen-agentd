@@ -44,8 +44,8 @@ type RadiusRequests struct {
 	LastAllowAt      *time.Time        `json:"last_allow_at"`
 }
 
-// maxRadiusCodes bounds each of the maps in RadiusRequests.
-const maxRadiusCodes = 32
+// maxCodes bounds each map of counts of a network login interface.
+const maxCodes = 32
 
 func newRadius() Radius {
 	return Radius{NotServed: map[string]string{}, ReturnedAttributes: RadiusPermits{VendorIDs: []uint32{}},
@@ -114,22 +114,23 @@ func (r *Registry) RadiusDropped(reason string) {
 	countCode(r.radius.Requests.DroppedByReason, reason)
 }
 
-// RadiusInterfaceKey records the interface key's public facts: the current
-// key, during its grace period the previous one (previousKID "" when none),
-// and the key that signs now.
-func (r *Registry) RadiusInterfaceKey(kid string, createdAt time.Time, previousKID string, previousNotAfter *time.Time, signingKID string) {
+// InterfaceKey records the public facts of the key that signs the network
+// login interfaces' requests to the tenant: the current key, during its grace
+// period the previous one (previousKID "" when none), and the key that signs
+// now.
+func (r *Registry) InterfaceKey(kid string, createdAt time.Time, previousKID string, previousNotAfter *time.Time, signingKID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	c := createdAt.UTC()
-	r.radius.InterfaceKey = ResponseKey{KID: kid, CreatedAt: &c, PreviousKID: previousKID, PreviousNotAfter: copyTime(previousNotAfter), SigningKID: signingKID}
+	r.interfaceKey = ResponseKey{KID: kid, CreatedAt: &c, PreviousKID: previousKID, PreviousNotAfter: copyTime(previousNotAfter), SigningKID: signingKID}
 }
 
-// countCode adds one to m[c], keeping m within maxRadiusCodes codes.
+// countCode adds one to m[c], keeping m within maxCodes codes.
 func countCode(m map[string]uint64, c string) {
 	if c = code(c); c == "" {
 		c = "unknown"
 	}
-	if _, known := m[c]; !known && len(m) >= maxRadiusCodes {
+	if _, known := m[c]; !known && len(m) >= maxCodes {
 		c = "other"
 	}
 	m[c]++

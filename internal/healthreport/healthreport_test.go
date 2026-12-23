@@ -59,7 +59,7 @@ func validateBody(raw []byte) []string {
 	if !ok {
 		return append(errs, "health is not an object")
 	}
-	keys("health", h, "overall", "reasons", "uptime_seconds", "os", "arch", "tunnel", "routes", "bridge", "radius", "clock_skew_seconds")
+	keys("health", h, "overall", "reasons", "uptime_seconds", "os", "arch", "tunnel", "routes", "bridge", "radius", "ldap", "clock_skew_seconds")
 	if v, ok := h["overall"]; ok && v != "ok" && v != "degraded" && v != "down" {
 		bad("overall %v", v)
 	}
@@ -164,6 +164,26 @@ func validateBody(raw []byte) []string {
 			}
 		}
 	}
+	if v, ok := h["ldap"]; ok {
+		l, ok := v.(map[string]any)
+		if !ok {
+			bad("ldap")
+		}
+		keys("ldap", l, "enabled", "listening", "serving", "apps_listed", "apps_served", "certificate_days_left")
+		for _, k := range []string{"enabled", "listening", "serving"} {
+			if _, isBool := l[k].(bool); !isBool {
+				bad("ldap.%s %v", k, l[k])
+			}
+		}
+		for _, k := range []string{"apps_listed", "apps_served"} {
+			if !integer(l[k], 0, 50) {
+				bad("ldap.%s %v", k, l[k])
+			}
+		}
+		if d, ok := l["certificate_days_left"]; ok && !integer(d, 0, 825) {
+			bad("ldap.certificate_days_left %v", d)
+		}
+	}
 	return errs
 }
 
@@ -200,7 +220,8 @@ func TestBuildHappyPath(t *testing.T) {
 		`"tunnel":{"ready":true,"connections":4,"cloudflared_version":"2025.11.1"},` +
 		`"routes":{"count":2,"agent":1,"first_party":1,"fail_closed":false},` +
 		`"bridge":{"enabled":true,"ldap_reachable":true,"tls_mode":"ldaps","open_cursors":1,"denied_requests":5},` +
-		`"radius":{"enabled":false,"listening":false,"serving":false,"devices_listed":0,"devices_served":0}}}`
+		`"radius":{"enabled":false,"listening":false,"serving":false,"devices_listed":0,"devices_served":0},` +
+		`"ldap":{"enabled":false,"listening":false,"serving":false,"apps_listed":0,"apps_served":0}}}`
 	if string(raw) != want {
 		t.Fatalf("body\n got %s\nwant %s", raw, want)
 	}
@@ -401,6 +422,9 @@ func TestRandomSnapshotsAlwaysMeetTheContract(t *testing.T) {
 			Routes:       status.Routes{Count: int(anyInt()), CountByKind: map[string]int{"agent": int(anyInt()), "first_party": int(anyInt())}, FailClosed: rng.IntN(2) == 0},
 			Radius: status.Radius{Enabled: rng.IntN(2) == 0, Listen: str(), Listening: rng.IntN(2) == 0, Serving: rng.IntN(2) == 0,
 				DevicesListed: int(anyInt()), DevicesServed: int(anyInt()), NotServed: map[string]string{str(): str()}, ListErrorKind: str()},
+			LDAP: status.LDAP{Enabled: rng.IntN(2) == 0, Listen: str(), Listening: rng.IntN(2) == 0, Serving: rng.IntN(2) == 0,
+				AppsListed: int(anyInt()), AppsServed: int(anyInt()), NotServed: map[string]string{str(): str()}, ListErrorKind: str(),
+				Certificate: status.LDAPCertificate{NotAfter: ptr(time.Unix(anyInt()%(1<<40), 0)), ErrorKind: str()}},
 			Bridge: status.Bridge{Enabled: rng.IntN(2) == 0, LDAPReachable: optBool(), LDAPTLSMode: str(), OpenCursors: int(anyInt()),
 				Requests: status.Requests{Denied: rng.Uint64()}, JWKS: status.JWKS{LastFetchOK: optBool()}},
 		}
@@ -494,5 +518,30 @@ func TestRadiusSent(t *testing.T) {
 	s.Radius.Serving = true
 	if _, h := body(t, s); h["overall"] != "ok" || h["reasons"] != nil {
 		t.Fatalf("serving: %v %v", h["overall"], h["reasons"])
+	}
+}
+
+// The LDAP interface's state and reasons are sent, as booleans, counts, days
+// and codes only.
+func TestLDAPSent(t *testing.T) {
+	s := readySnapshot()
+	s.GeneratedAt = time.Unix(1_800_000_000, 0)
+	s.LDAP = status.LDAP{Enabled: true, Listen: "192.0.2.1:636", AppsListed: 51, AppsServed: 2, ListErrorKind: "wire_mismatch", NotServed: map[string]string{"la_9": "invalid"},
+		Certificate: status.LDAPCertificate{NotAfter: ptr(s.GeneratedAt.Add(20*24*time.Hour + 23*time.Hour)), ErrorKind: "key_file_access"}}
+	raw, h := body(t, s)
+	if !slices.Equal(toStrings(h["reasons"]), []string{"ldap_not_serving", "ldap_certificate_expiring", "ldap_certificate_reload_failed"}) ||
+		!strings.Contains(string(raw), `"ldap":{"enabled":true,"listening":false,"serving":false,"apps_listed":50,"apps_served":2,"certificate_days_left":20}`) {
+		t.Fatalf("body: %s", raw)
+	}
+	for _, leak := range []string{"636", "192.0.2.1", "la_9", "key_file_access", "wire_mismatch"} {
+		if strings.Contains(string(raw), leak) {
+			t.Errorf("body carries %q: %s", leak, raw)
+		}
+	}
+	for left, want := range map[time.Duration]string{-time.Hour: `"certificate_days_left":0}`, 1000 * 24 * time.Hour: `"certificate_days_left":825}`} {
+		s.LDAP.Certificate.NotAfter = ptr(s.GeneratedAt.Add(left))
+		if raw, _ := body(t, s); !strings.Contains(string(raw), want) {
+			t.Errorf("%s: %s", left, raw)
+		}
 	}
 }

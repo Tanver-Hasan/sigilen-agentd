@@ -38,7 +38,7 @@ func TestRadiusState(t *testing.T) {
 	s = r.Snapshot()
 	q := s.Radius.Requests
 	if s.Overall.State != OverallOK || !s.Radius.Serving || !s.Radius.ListConfirmedAt.Equal(at) || q.ByResult["allow"] != 1 || q.ByResult["no_answer"] != 1 ||
-		q.NoAnswerByReason["timeout"] != 1 || q.LastAllowAt == nil || len(q.DroppedByReason) != maxRadiusCodes+1 || q.DroppedByReason["other"] != 100-maxRadiusCodes {
+		q.NoAnswerByReason["timeout"] != 1 || q.LastAllowAt == nil || len(q.DroppedByReason) != maxCodes+1 || q.DroppedByReason["other"] != 100-maxCodes {
 		t.Fatalf("serving: %+v %+v", s.Radius, s.Overall)
 	}
 	q.ByResult["allow"] = 99

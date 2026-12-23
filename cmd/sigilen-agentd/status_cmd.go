@@ -205,6 +205,7 @@ func writeDependencyLines(w io.Writer, s *status.Snapshot, now time.Time) {
 	}
 
 	writeRadiusLines(line, &s.Radius, now)
+	writeLDAPLines(line, &s.LDAP, now)
 
 	b := s.Bridge
 	if !b.Enabled {
@@ -315,14 +316,66 @@ func writeRadiusLines(line func(name, state, detail string), r *status.Radius, n
 		requests += "; no answer: " + countList(q.NoAnswerByReason)
 	}
 	line("radius calls", "-", requests+"; dropped: "+countList(q.DroppedByReason)+"; last allow "+ago(q.LastAllowAt, now))
+	writeInterfaceKey(line, "radius key", r.InterfaceKey, now)
+}
+
+func writeInterfaceKey(line func(name, state, detail string), name string, k status.ResponseKey, now time.Time) {
 	key := "none yet"
-	if k := r.InterfaceKey; k.KID != "" {
+	if k.KID != "" {
 		key = "kid " + k.KID + ", created " + ago(k.CreatedAt, now)
 		if k.SigningKID != "" && k.SigningKID != k.KID {
 			key += "; signing with " + k.SigningKID + " until the control plane confirms the current key"
 		}
 	}
-	line("radius key", word(r.InterfaceKey.KID != ""), key)
+	line(name, word(k.KID != ""), key)
+}
+
+// writeLDAPLines describes the LDAP interface that applications sign in to.
+func writeLDAPLines(line func(name, state, detail string), l *status.LDAP, now time.Time) {
+	list := "list of applications confirmed " + ago(l.ListConfirmedAt, now)
+	switch {
+	case !l.Enabled:
+		line("ldap", "off", "not configured")
+		return
+	case !l.Listening:
+		line("ldap", "not serving", l.Listen+", the listener is closed")
+	case !l.Serving:
+		line("ldap", "refusing", l.Listen+", no application is served: "+list)
+	default:
+		line("ldap", "ok", fmt.Sprintf("%s, %d of %d listed application(s) served, %s", l.Listen, l.AppsServed, l.AppsListed, list))
+	}
+	if l.ListErrorKind != "" || l.AppsInvalid > 0 {
+		detail := fmt.Sprintf("%d unusable list entries", l.AppsInvalid)
+		if l.ListErrorKind != "" {
+			detail += ", last refresh failed (" + l.ListErrorKind + ")"
+			if doctor.OldTenant(l.ListErrorKind) {
+				detail += ": the tenant does not know this agent's wire format"
+			}
+		}
+		line("ldap list", "attention", detail)
+	}
+	for _, id := range slices.Sorted(maps.Keys(l.NotServed)) {
+		state := "attention"
+		if l.NotServed[id] == "disabled" { // on purpose, in the console
+			state = "-"
+		}
+		line("ldap app", state, id+" is not served ("+l.NotServed[id]+")")
+	}
+	state, cert := "ok", "none loaded"
+	if end := l.Certificate.NotAfter; end != nil {
+		cert = fmt.Sprintf("valid until %s (%d days)", end.Format(time.DateOnly), max(0, int(end.Sub(now)/(24*time.Hour))))
+	}
+	if l.Certificate.NotAfter == nil || l.Certificate.NotAfter.Sub(now) <= status.CertificateWarning {
+		state = "attention"
+	}
+	if l.Certificate.ErrorKind != "" {
+		state = "attention"
+		cert += "; the files cannot be used (" + l.Certificate.ErrorKind + ")"
+	}
+	line("ldap cert", state, cert)
+	line("ldap calls", "-", fmt.Sprintf("%d open connection(s); binds: %s; searches: %s; connections refused: %s; last bind %s", l.Connections,
+		countList(l.BindsByResult), countList(l.SearchesByResult), countList(l.RefusedByReason), ago(l.LastBindAt, now)))
+	writeInterfaceKey(line, "ldap key", l.InterfaceKey, now)
 }
 
 // countList formats counts by code, sorted: "allow 3, deny 1".
