@@ -1,0 +1,1404 @@
+{
+  "description": "Worked examples of network login wire format 1.2: what it adds to 1.1, whose file still holds for the RADIUS decision itself. A 1.2 agent refuses every signed answer whose wire claim is not \"1.2\". requests: what the agent sends (verify with the interface key; reason invalid_request: the token is good and the tenant answers 400); configs, bind and search: what the tenant sends (verify with the tenant key) as the answer to the call in \"asked\". A bind was asked with the kind in asked_kind, a search with the lists in asked_want. entries is the member of that name beside the result, exactly as received. invalid_entries: how many applications of a valid list the agent counts as invalid and does not serve. verify_at is the verifier's clock in Unix seconds (30 s skew allowed). An invalid vector has exactly one fault, named by reason; the reasons are the names used here, not part of the wire format. A repeated jti across vectors is no fault. The keys are published RFC examples: never use them. ES256 signatures are not unique: compare another signer by its signing_input, or by header and claims, and by verifying, not by the signature. The answers were made by the tenant's code, with the jti, session and cursor replaced by examples.",
+  "wire": "1.2",
+  "issuer": "https://tenant.example",
+  "connector_id": "con_01EXAMPLE",
+  "asked": {
+    "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+    "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+    "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+    "app_id": "la_01EXAMPLE"
+  },
+  "keys": {
+    "interface": {
+      "note": "RFC 7515 appendix A.3",
+      "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+      "private_jwk": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU",
+        "y": "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+        "d": "jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI"
+      }
+    },
+    "tenant": {
+      "note": "RFC 6979 appendix A.2.5",
+      "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+      "private_jwk": {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "YP7UuiVanTHJYet0xjVtaMBJuJI7Yfps5mliLmDyn7Y",
+        "y": "eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk",
+        "d": "ya-p2EW6dRZrXCFXZ7HWk05Qw9s26JsSe4piKxIPZyE"
+      }
+    }
+  },
+  "requests": [
+    {
+      "name": "radius_decide_request_1_2",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/radius/decide",
+      "body": "{\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"device_id\":\"nd_01EXAMPLE\",\"username\":\"person@tenant.example\",\"nas_identifier\":\"vpn-1\",\"permits\":{\"vlan\":false,\"service_type\":false,\"vendor_ids\":[]},\"wire\":\"1.2\",\"password\":\"EXAMPLE-password\"}",
+      "body_sha256": "UjJzSD4RlvbmdHhvhbOq0k8pIsqFd9jubFucNeKSVgo",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/radius/decide",
+        "body_sha256": "UjJzSD4RlvbmdHhvhbOq0k8pIsqFd9jubFucNeKSVgo"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL3JhZGl1cy9kZWNpZGUiLCJib2R5X3NoYTI1NiI6IlVqSnpTRDRSbHZibWRIaHZoYk9xMGs4cElzcUZkOWp1YkZ1Y05lS1NWZ28ifQ",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL3JhZGl1cy9kZWNpZGUiLCJib2R5X3NoYTI1NiI6IlVqSnpTRDRSbHZibWRIaHZoYk9xMGs4cElzcUZkOWp1YkZ1Y05lS1NWZ28ifQ.CdIjj3Z1T4SOU9x1Se4Sjjlal244eNxk-RlJTJNzIWWMr868LPGYXQtYNVdqJ6BEBJ7jkBByOOr_tRSmkKkRjw"
+    },
+    {
+      "name": "config_request_1_2",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/config",
+      "body": "{\"wire\":\"1.2\",\"permits\":{\"vlan\":false,\"service_type\":false,\"vendor_ids\":[]},\"not_served\":{}}",
+      "body_sha256": "AvUBV8nEhqhuqKTU-RpB8UWEiOiw0PsVFqoDfJceOu8",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/config",
+        "body_sha256": "AvUBV8nEhqhuqKTU-RpB8UWEiOiw0PsVFqoDfJceOu8"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2NvbmZpZyIsImJvZHlfc2hhMjU2IjoiQXZVQlY4bkVocWh1cUtUVS1ScEI4VVdFaU9pdzBQc1ZGcW9EZkpjZU91OCJ9",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2NvbmZpZyIsImJvZHlfc2hhMjU2IjoiQXZVQlY4bkVocWh1cUtUVS1ScEI4VVdFaU9pdzBQc1ZGcW9EZkpjZU91OCJ9.NYdzX_DHl42T36bQrbOxMA-m1BH_ytyb7T4KGuAQipysGDubtxe5sQklJHHEraRqzgyNHIgP5HQyPmWmuOCgxw"
+    },
+    {
+      "name": "ldap_config_request",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/config",
+      "body": "{\"wire\":\"1.2\",\"ldap\":{\"listening\":true,\"certificate_not_after\":1798761600,\"not_served\":{\"la_02EXAMPLE\":\"disabled\"}}}",
+      "body_sha256": "gDFmcXAJc3qomsmkfzXaCkgluoUfALgq15Uha-6XeXg",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/config",
+        "body_sha256": "gDFmcXAJc3qomsmkfzXaCkgluoUfALgq15Uha-6XeXg"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvY29uZmlnIiwiYm9keV9zaGEyNTYiOiJnREZtY1hBSmMzcW9tc21rZnpYYUNrZ2x1b1VmQUxncTE1VWhhLTZYZVhnIn0",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvY29uZmlnIiwiYm9keV9zaGEyNTYiOiJnREZtY1hBSmMzcW9tc21rZnpYYUNrZ2x1b1VmQUxncTE1VWhhLTZYZVhnIn0.IRxNaUZeDx6sqM9HI_EldLLU2XM_hI6LE4dIomAEu2L9J9476g6PUH76M5XWg3s34zSOR6VNytYFa8cub8jlPg"
+    },
+    {
+      "name": "ldap_bind_service_request",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/bind",
+      "body": "{\"wire\":\"1.2\",\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"conn_id\":\"0b1c2d3e-4f50-4162-8374-859607182930\",\"app_id\":\"la_01EXAMPLE\",\"bind\":{\"kind\":\"service\"},\"password\":\"EXAMPLE-service-secret\",\"client_certificate_sha256\":\"8yC8rWvNPgBifEITt5RBx4WEbuyqoOMqCpHV51gpV9w\"}",
+      "body_sha256": "XdnIYETCT_kAWA38TNHBahNOVmmh5l-cTq0zj9Gj70o",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/bind",
+        "body_sha256": "XdnIYETCT_kAWA38TNHBahNOVmmh5l-cTq0zj9Gj70o"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiWGRuSVlFVENUX2tBV0EzOFROSEJhaE5PVm1taDVsLWNUcTB6ajlHajcwbyJ9",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiWGRuSVlFVENUX2tBV0EzOFROSEJhaE5PVm1taDVsLWNUcTB6ajlHajcwbyJ9.PlXvJVB4GfE4zapPkQqESm2pBy5MOLvFzdpDCTHSX5fC0hSCm37ycEmd7_jmVLzLRmTmO7x5h9mNSigyL8p9eA"
+    },
+    {
+      "name": "ldap_bind_user_request",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/bind",
+      "body": "{\"wire\":\"1.2\",\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"conn_id\":\"0b1c2d3e-4f50-4162-8374-859607182930\",\"app_id\":\"la_01EXAMPLE\",\"bind\":{\"kind\":\"user\",\"uid\":\"Alice\"},\"password\":\"abcd-efgh-jkmn-pqrs-tuvw-xyz2-3456-789a\",\"client_certificate_sha256\":\"8yC8rWvNPgBifEITt5RBx4WEbuyqoOMqCpHV51gpV9w\"}",
+      "body_sha256": "3-EiEmTkVKzYceyRW_7UV_wPyJcIgvAfzOtCcWc7C_o",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/bind",
+        "body_sha256": "3-EiEmTkVKzYceyRW_7UV_wPyJcIgvAfzOtCcWc7C_o"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiMy1FaUVtVGtWS3pZY2V5UldfN1VWX3dQeUpjSWd2QWZ6T3RDY1djN0NfbyJ9",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiMy1FaUVtVGtWS3pZY2V5UldfN1VWX3dQeUpjSWd2QWZ6T3RDY1djN0NfbyJ9.GDLY2fpmeUm39m96GZQZQWMSnY0Se5R8Qe49WzjJhAWVRkSLx0EMUegPzX3GJhu75wU2QhiT2wrYFvgaZqJ5hA"
+    },
+    {
+      "name": "ldap_search_request_first",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/search",
+      "body": "{\"wire\":\"1.2\",\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"conn_id\":\"0b1c2d3e-4f50-4162-8374-859607182930\",\"app_id\":\"la_01EXAMPLE\",\"session\":\"EXAMPLE-session-00000000000000000000000000A\",\"base\":{\"kind\":\"people\"},\"scope\":\"sub\",\"filter\":{\"and\":[{\"eq\":{\"a\":\"objectclass\",\"v\":\"inetOrgPerson\"}},{\"or\":[{\"eq\":{\"a\":\"uid\",\"v\":\"alice\"}},{\"undef\":true}]}]},\"want\":{\"member\":false,\"member_of\":true},\"limit\":100}",
+      "body_sha256": "YhWxYqesrt_PoZrQCmPXLWbpLCnPbsJLG9di1IhfS-Q",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/search",
+        "body_sha256": "YhWxYqesrt_PoZrQCmPXLWbpLCnPbsJLG9di1IhfS-Q"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvc2VhcmNoIiwiYm9keV9zaGEyNTYiOiJZaFd4WXFlc3J0X1BvWnJRQ21QWExXYnBMQ25QYnNKTEc5ZGkxSWhmUy1RIn0",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvc2VhcmNoIiwiYm9keV9zaGEyNTYiOiJZaFd4WXFlc3J0X1BvWnJRQ21QWExXYnBMQ25QYnNKTEc5ZGkxSWhmUy1RIn0.6pPADYUdH9pMEWj9UFcgTcTFIzVzIqDd1e6F2r1DuJP6pzM4jrgvdzTpoIWVubtQkdwgLd06dQ-cg3qvtumIAQ"
+    },
+    {
+      "name": "ldap_search_request_cursor",
+      "wire": "1.2",
+      "expected": "valid",
+      "reason": "ok",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/search",
+      "body": "{\"wire\":\"1.2\",\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"conn_id\":\"0b1c2d3e-4f50-4162-8374-859607182930\",\"app_id\":\"la_01EXAMPLE\",\"session\":\"EXAMPLE-session-00000000000000000000000000A\",\"base\":{\"kind\":\"people\"},\"scope\":\"sub\",\"filter\":{\"and\":[{\"eq\":{\"a\":\"objectclass\",\"v\":\"inetOrgPerson\"}},{\"or\":[{\"eq\":{\"a\":\"uid\",\"v\":\"alice\"}},{\"undef\":true}]}]},\"want\":{\"member\":false,\"member_of\":true},\"limit\":60,\"cursor\":\"EXAMPLE-cursor-0001\"}",
+      "body_sha256": "vNdR9MrN6f28kYSBiZ4zA8gqmoGQyCYi14NwM8mxyhk",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/search",
+        "body_sha256": "vNdR9MrN6f28kYSBiZ4zA8gqmoGQyCYi14NwM8mxyhk"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvc2VhcmNoIiwiYm9keV9zaGEyNTYiOiJ2TmRSOU1yTjZmMjhrWVNCaVo0ekE4Z3Ftb0dReUNZaTE0TndNOG14eWhrIn0",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvc2VhcmNoIiwiYm9keV9zaGEyNTYiOiJ2TmRSOU1yTjZmMjhrWVNCaVo0ekE4Z3Ftb0dReUNZaTE0TndNOG14eWhrIn0.wjAd3lC7gfi-YNXlnvov9aiBYHuIBf6UsQXbgbdlDeWhuuevPD7HEPO5QlZuuuqtJ0rFBdD8dcj_yBBtM3Aqcw"
+    },
+    {
+      "name": "ldap_bind_request_wire_1_1",
+      "wire": "1.1",
+      "expected": "invalid",
+      "reason": "invalid_request",
+      "verify_at": 1766448000,
+      "method": "POST",
+      "path": "/netauth/v1/ldap/bind",
+      "body": "{\"wire\":\"1.1\",\"request_id\":\"3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b\",\"conn_id\":\"0b1c2d3e-4f50-4162-8374-859607182930\",\"app_id\":\"la_01EXAMPLE\",\"bind\":{\"kind\":\"service\"},\"password\":\"EXAMPLE-service-secret\"}",
+      "body_sha256": "QI2gUdOL_k4Psp48MUDdsHqWILpIFFuhFTLTayxjsh4",
+      "header": {
+        "alg": "ES256",
+        "kid": "oKIywvGUpTVTyxMQ3bwIIeQUudfr_CkLMjCE19ECD-U",
+        "typ": "sigilen-netauth+jwt"
+      },
+      "claims": {
+        "iss": "urn:sigilen:connector:con_01EXAMPLE",
+        "aud": "https://tenant.example",
+        "iat": 1766448000,
+        "exp": 1766448060,
+        "jti": "AAECAwQFBgcICQoLDA0ODw",
+        "htm": "POST",
+        "htu_path": "/netauth/v1/ldap/bind",
+        "body_sha256": "QI2gUdOL_k4Psp48MUDdsHqWILpIFFuhFTLTayxjsh4"
+      },
+      "signing_input": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiUUkyZ1VkT0xfazRQc3A0OE1VRGRzSHFXSUxwSUZGdWhGVExUYXl4anNoNCJ9",
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6Im9LSXl3dkdVcFRWVHl4TVEzYndJSWVRVXVkZnJfQ2tMTWpDRTE5RUNELVUiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgrand0In0.eyJpc3MiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImF1ZCI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJpYXQiOjE3NjY0NDgwMDAsImV4cCI6MTc2NjQ0ODA2MCwianRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsImh0bSI6IlBPU1QiLCJodHVfcGF0aCI6Ii9uZXRhdXRoL3YxL2xkYXAvYmluZCIsImJvZHlfc2hhMjU2IjoiUUkyZ1VkT0xfazRQc3A0OE1VRGRzSHFXSUxwSUZGdWhGVExUYXl4anNoNCJ9.UvH2qcetU_ayGbUixvzI7meU5Q9I4rknc1fHLBXqHJJj6dJ9Nan0LB6wsUUfHEFqkibiNiL0feLHV382K1ZQtQ"
+    }
+  ],
+  "configs": [
+    {
+      "name": "ldap_config_two_apps",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-config+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "invalid_entries": 0,
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-config+jwt"
+      },
+      "claims": {
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "ldap_apps": [
+          {
+            "id": "la_01EXAMPLE",
+            "base_dn": "ou=jenkins,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.31",
+              "10.0.6.0/28"
+            ],
+            "user_bind": "app_password",
+            "client_certificate_sha256": "8yC8rWvNPgBifEITt5RBx4WEbuyqoOMqCpHV51gpV9w",
+            "enabled": true
+          },
+          {
+            "id": "la_02EXAMPLE",
+            "base_dn": "ou=wiki,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.40"
+            ],
+            "user_bind": "none",
+            "enabled": true
+          }
+        ],
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtY29uZmlnK2p3dCJ9.eyJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImV4cCI6MTc2NjQ0ODA2MCwiaWF0IjoxNzY2NDQ4MDAwLCJpc3MiOiJodHRwczovL3RlbmFudC5leGFtcGxlIiwianRpIjoiRVhBTVBMRS1hbnN3ZXItMDAwMSIsImxkYXBfYXBwcyI6W3siaWQiOiJsYV8wMUVYQU1QTEUiLCJiYXNlX2RuIjoib3U9amVua2lucyxkYz1leGFtcGxlLGRjPWNvbSIsInNvdXJjZV9hZGRyZXNzZXMiOlsiMTAuMC41LjMxIiwiMTAuMC42LjAvMjgiXSwidXNlcl9iaW5kIjoiYXBwX3Bhc3N3b3JkIiwiY2xpZW50X2NlcnRpZmljYXRlX3NoYTI1NiI6Ijh5QzhyV3ZOUGdCaWZFSVR0NVJCeDRXRWJ1eXFvT01xQ3BIVjUxZ3BWOXciLCJlbmFibGVkIjp0cnVlfSx7ImlkIjoibGFfMDJFWEFNUExFIiwiYmFzZV9kbiI6Im91PXdpa2ksZGM9ZXhhbXBsZSxkYz1jb20iLCJzb3VyY2VfYWRkcmVzc2VzIjpbIjEwLjAuNS40MCJdLCJ1c2VyX2JpbmQiOiJub25lIiwiZW5hYmxlZCI6dHJ1ZX1dLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIndpcmUiOiIxLjIifQ.UsvoEb49c85RVgIl0d_0YL-pam9eM5zPdaKatQk8YFn9lWAZ9YR86hR1whIF7hH-9Iupa7rnH3Avc9AxOaYBqw"
+    },
+    {
+      "name": "ldap_config_bad_base_dn",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-config+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "invalid_entries": 1,
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-config+jwt"
+      },
+      "claims": {
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "ldap_apps": [
+          {
+            "id": "la_01EXAMPLE",
+            "base_dn": "ou=jenkins,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.31",
+              "10.0.6.0/28"
+            ],
+            "user_bind": "app_password",
+            "client_certificate_sha256": "8yC8rWvNPgBifEITt5RBx4WEbuyqoOMqCpHV51gpV9w",
+            "enabled": true
+          },
+          {
+            "id": "la_02EXAMPLE",
+            "base_dn": "ou=Wiki,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.40"
+            ],
+            "user_bind": "none",
+            "enabled": true
+          }
+        ],
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtY29uZmlnK2p3dCJ9.eyJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImV4cCI6MTc2NjQ0ODA2MCwiaWF0IjoxNzY2NDQ4MDAwLCJpc3MiOiJodHRwczovL3RlbmFudC5leGFtcGxlIiwianRpIjoiRVhBTVBMRS1hbnN3ZXItMDAwMSIsImxkYXBfYXBwcyI6W3siaWQiOiJsYV8wMUVYQU1QTEUiLCJiYXNlX2RuIjoib3U9amVua2lucyxkYz1leGFtcGxlLGRjPWNvbSIsInNvdXJjZV9hZGRyZXNzZXMiOlsiMTAuMC41LjMxIiwiMTAuMC42LjAvMjgiXSwidXNlcl9iaW5kIjoiYXBwX3Bhc3N3b3JkIiwiY2xpZW50X2NlcnRpZmljYXRlX3NoYTI1NiI6Ijh5QzhyV3ZOUGdCaWZFSVR0NVJCeDRXRWJ1eXFvT01xQ3BIVjUxZ3BWOXciLCJlbmFibGVkIjp0cnVlfSx7ImlkIjoibGFfMDJFWEFNUExFIiwiYmFzZV9kbiI6Im91PVdpa2ksZGM9ZXhhbXBsZSxkYz1jb20iLCJzb3VyY2VfYWRkcmVzc2VzIjpbIjEwLjAuNS40MCJdLCJ1c2VyX2JpbmQiOiJub25lIiwiZW5hYmxlZCI6dHJ1ZX1dLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIndpcmUiOiIxLjIifQ.ARjaZqXPuSGjbm_ecqZfAiqxQAv4MkSDVNkjgakwD9Vx3skk-RgcBua-sXBL_Xe4urptIoG-oMa9E2LV9AWSSg"
+    },
+    {
+      "name": "ldap_config_unknown_user_bind",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-config+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "invalid_entries": 1,
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-config+jwt"
+      },
+      "claims": {
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "ldap_apps": [
+          {
+            "id": "la_01EXAMPLE",
+            "base_dn": "ou=jenkins,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.31",
+              "10.0.6.0/28"
+            ],
+            "user_bind": "app_password",
+            "client_certificate_sha256": "8yC8rWvNPgBifEITt5RBx4WEbuyqoOMqCpHV51gpV9w",
+            "enabled": true
+          },
+          {
+            "id": "la_02EXAMPLE",
+            "base_dn": "ou=wiki,dc=example,dc=com",
+            "source_addresses": [
+              "10.0.5.40"
+            ],
+            "user_bind": "password_push",
+            "enabled": true
+          }
+        ],
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtY29uZmlnK2p3dCJ9.eyJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImV4cCI6MTc2NjQ0ODA2MCwiaWF0IjoxNzY2NDQ4MDAwLCJpc3MiOiJodHRwczovL3RlbmFudC5leGFtcGxlIiwianRpIjoiRVhBTVBMRS1hbnN3ZXItMDAwMSIsImxkYXBfYXBwcyI6W3siaWQiOiJsYV8wMUVYQU1QTEUiLCJiYXNlX2RuIjoib3U9amVua2lucyxkYz1leGFtcGxlLGRjPWNvbSIsInNvdXJjZV9hZGRyZXNzZXMiOlsiMTAuMC41LjMxIiwiMTAuMC42LjAvMjgiXSwidXNlcl9iaW5kIjoiYXBwX3Bhc3N3b3JkIiwiY2xpZW50X2NlcnRpZmljYXRlX3NoYTI1NiI6Ijh5QzhyV3ZOUGdCaWZFSVR0NVJCeDRXRWJ1eXFvT01xQ3BIVjUxZ3BWOXciLCJlbmFibGVkIjp0cnVlfSx7ImlkIjoibGFfMDJFWEFNUExFIiwiYmFzZV9kbiI6Im91PXdpa2ksZGM9ZXhhbXBsZSxkYz1jb20iLCJzb3VyY2VfYWRkcmVzc2VzIjpbIjEwLjAuNS40MCJdLCJ1c2VyX2JpbmQiOiJwYXNzd29yZF9wdXNoIiwiZW5hYmxlZCI6dHJ1ZX1dLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsIndpcmUiOiIxLjIifQ.zXmiJLAhSCC9P0Te0Rbdwlyz7YQn4aCm-DrNm5z1vU76paP_1EOIe-azo5D9Gx3DNXqhxxyxHbxp-4ZfwJMYCA"
+    }
+  ],
+  "bind": [
+    {
+      "name": "bind_allow_service",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_kind": "service",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "service"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766451600,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJzZXJ2aWNlIn0sImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJkZWNpc2lvbiI6ImFsbG93IiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic2Vzc2lvbiI6IkVYQU1QTEUtc2Vzc2lvbi0wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMEEiLCJzZXNzaW9uX2V4cCI6MTc2NjQ1MTYwMCwid2lyZSI6IjEuMiJ9.D_3Sx3k3kmvx1MVSJK1RMkQ-dev-2Jb19RUiBW22g8JMUSe2edetHj-9ek8IleCmYWGyGMbzy36FER06xWofQA"
+    },
+    {
+      "name": "bind_allow_user",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.68ytNn9pIFO-xm6HXdz0QeGE6C_t9lpPE32O-ZtCaUDsMnxXaQyQ81vwuww5qanxVW-Kal8y59wQEyMOZY5Ldg"
+    },
+    {
+      "name": "bind_deny",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "deny",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJkZWNpc2lvbiI6ImRlbnkiLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJ3aXJlIjoiMS4yIn0.xM2Uz_KDV3w7iNwuROm1_aVsExoEnIKVRkCVizkGEd2-xtsbVOiAQdMTdZ_BL2G3BG4uAt0Y0_7yXX3p_zFxoQ"
+    },
+    {
+      "name": "bind_challenge",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bad_decision",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "challenge": {
+          "state": "EXAMPLE-state-0001",
+          "prompt": "totp_code"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "challenge",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNoYWxsZW5nZSI6eyJzdGF0ZSI6IkVYQU1QTEUtc3RhdGUtMDAwMSIsInByb21wdCI6InRvdHBfY29kZSJ9LCJjb25uX2lkIjoiMGIxYzJkM2UtNGY1MC00MTYyLTgzNzQtODU5NjA3MTgyOTMwIiwiZGVjaXNpb24iOiJjaGFsbGVuZ2UiLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJ3aXJlIjoiMS4yIn0.Dv18ziOLtT3cHVQUVFrIcM4Kni2y0uk4uGFDi6Z2y1AruXPfeApCHhtJjdMhrOto37bxoQT2dhUcBKm5VOigpg"
+    },
+    {
+      "name": "bind_allow_capital",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bad_decision",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "Allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiQWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.GG86ZEE6d5uIHZkb0AClhPn3yJd3GnERDAeqbrifHAcad5UGGwISw9oPP-mEh-0Q9KhFIA4cHSQLT5i6IGJjhA"
+    },
+    {
+      "name": "bind_deny_with_session",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "deny_with_session",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "deny",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJkZWNpc2lvbiI6ImRlbnkiLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.GPUi6h1SB0UjbyGtHTWjRmJk-0folEKZKO-RHA3AGbH7Xw5B3-ot9Xx3eTuzFcbZ1BrfNUa34u7GVelD4_rS8A"
+    },
+    {
+      "name": "bind_allow_kind_differs",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bound_kind_mismatch",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "service"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJzZXJ2aWNlIn0sImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJkZWNpc2lvbiI6ImFsbG93IiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic2Vzc2lvbiI6IkVYQU1QTEUtc2Vzc2lvbi0wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMEEiLCJzZXNzaW9uX2V4cCI6MTc2NjQ0ODMwMCwid2lyZSI6IjEuMiJ9.7nxn7fzHnxo53WkLugP9qeqmdNw3BxZXejqoKKyTnS4Lk2aP1u3PEfcHPLgBKGW48tg4jQqnHf6ZxJv-F_lxMA"
+    },
+    {
+      "name": "bind_allow_without_session",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bad_session",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uX2V4cCI6MTc2NjQ0ODMwMCwid2lyZSI6IjEuMiJ9.gCTD0D0KMFTH0FJea1Ynuo5st3xICdyXZCFGOmWrAs6GDI3_07pqBjdLwbfzj2bBlQ9UqT2PU1AxpIlacCKcaQ"
+    },
+    {
+      "name": "bind_session_exp_too_far",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bad_session_exp",
+      "asked_kind": "service",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "service"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766476801,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJzZXJ2aWNlIn0sImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJkZWNpc2lvbiI6ImFsbG93IiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic2Vzc2lvbiI6IkVYQU1QTEUtc2Vzc2lvbi0wMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMEEiLCJzZXNzaW9uX2V4cCI6MTc2NjQ3NjgwMSwid2lyZSI6IjEuMiJ9.8UjkjbC3AfCL0yryg8Gb0ZmOqbxj3Ge4n3b8hixpd_2xHGU-1XZtR4X1MVej5pj70s5Y1vwrCfx1fjUYq3qhCQ"
+    },
+    {
+      "name": "bind_wrong_conn_id",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "conn_id_mismatch",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182931",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMSIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.WA_Mt-F_vv_0APwrK1cw0n7nRFbaDDIVoeJSZjbCNorVU0sJiDW4OBNzWB6xneyUii_svs2QZnZLnWBt-Mj7zg"
+    },
+    {
+      "name": "bind_wrong_app_id",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "app_id_mismatch",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_02EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMkVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.lLRzJq0Ui1JBUByBkMLpR5SZciEUlS7t4Hn0zMrgryBuFm_a7_sefhxvGri3pzZdrKYMdb-N5Nb3y3fia31oyw"
+    },
+    {
+      "name": "bind_wrong_req_jti",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "req_jti_mismatch",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODg",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EZyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.SUeSKkvYlZosBBSYJlpUpPvLwOTjivCEC9gCkqrF45rPK-SeSXvHqlcCZNNzKHf-kb2IWklEzuFy6_b34pfF8A"
+    },
+    {
+      "name": "bind_typ_is_radius_decision",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-decision+jwt",
+      "expected": "invalid",
+      "reason": "bad_typ",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-decision+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtZGVjaXNpb24rand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4yIn0.U0z57-WwEBh15P16_Jsk0atCDNRds2n0E7iey3u_3J-RFvwXLq41Fr2aia0kRoYAmzs0y5HO4hLeUqK6HZujwg"
+    },
+    {
+      "name": "bind_wire_1_1",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "wire_mismatch",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448300,
+        "wire": "1.1"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDgwNjAsImlhdCI6MTc2NjQ0ODAwMCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MzAwLCJ3aXJlIjoiMS4xIn0.ADA2kUtcTRndN_COu98UtD_LQpkRKiei5Bp3xP3O6_HBe_timfr7ruGnn1dhLb6p3tBCvAhkj3whx9aOEO5tqw"
+    },
+    {
+      "name": "bind_expired",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "expired",
+      "asked_kind": "user",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "bound": {
+          "kind": "user",
+          "uid": "alice"
+        },
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "decision": "allow",
+        "exp": 1766447940,
+        "iat": 1766447880,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "session": "EXAMPLE-session-00000000000000000000000000A",
+        "session_exp": 1766448180,
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImJvdW5kIjp7ImtpbmQiOiJ1c2VyIiwidWlkIjoiYWxpY2UifSwiY29ubl9pZCI6IjBiMWMyZDNlLTRmNTAtNDE2Mi04Mzc0LTg1OTYwNzE4MjkzMCIsImRlY2lzaW9uIjoiYWxsb3ciLCJleHAiOjE3NjY0NDc5NDAsImlhdCI6MTc2NjQ0Nzg4MCwiaXNzIjoiaHR0cHM6Ly90ZW5hbnQuZXhhbXBsZSIsImp0aSI6IkVYQU1QTEUtYW5zd2VyLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzZXNzaW9uIjoiRVhBTVBMRS1zZXNzaW9uLTAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwQSIsInNlc3Npb25fZXhwIjoxNzY2NDQ4MTgwLCJ3aXJlIjoiMS4yIn0.P6PUnAWUe5tbwKW49XVMnEOnk01QjjYOkrAwyM8xP07AsuPRwuxGnX_QtRHmBxMVPoqN1yoGPgUXKjM1dmmBlA"
+    }
+  ],
+  "search": [
+    {
+      "name": "search_done_three_entries",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alice Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"]},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "DElLE7yaAKtj-zvx36sDFJvSYDKRBv4VaXOYJ1bt3R0",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiJERWxMRTd5YUFLdGotenZ4MzZzREZKdlNZREtSQnY0VmFYT1lKMWJ0M1IwIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.ZJqVBO4mYSRnrS4cdQP5sZBILq2fnwz6bfo3U4ysDQmOtOU3n50v8SNVC-yo5O6GqGNGFl_p6ikne2EQWdNIxA"
+    },
+    {
+      "name": "search_more_with_next",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"container\",\"which\":\"people\"}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 2,
+        "entries_sha256": "0WE78jlKV5zzQunpRXXcZZK5092iEts4WDgIm2ripYc",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "next": "EXAMPLE-cursor-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "more",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MiwiZW50cmllc19zaGEyNTYiOiIwV0U3OGpsS1Y1enpRdW5wUlhYY1paSzUwOTJpRXRzNFdEZ0ltMnJpcFljIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwibmV4dCI6IkVYQU1QTEUtY3Vyc29yLTAwMDEiLCJyZXFfanRpIjoiQUFFQ0F3UUZCZ2NJQ1FvTERBME9EdyIsInJlcXVlc3RfaWQiOiIzZjJhMWM0NC01YjZkLTRlN2YtOGE5Yi0wYzFkMmUzZjRhNWIiLCJzdGF0dXMiOiJtb3JlIiwid2lyZSI6IjEuMiJ9._1b3CVCdSlSy2Y3PO6RvyjdWnBvZikwGXDEHwJx3jMfvaEPrXxnO84IZfEyzgmHdDoogkpf97CWUSx_21z9xXw"
+    },
+    {
+      "name": "search_done_empty",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 0,
+        "entries_sha256": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MCwiZW50cmllc19zaGEyNTYiOiJUMVBOb1l3cnFnd0RWTHRmbWo3TDVlMFNxMDJPRWJxSFBDOFJGaElDdVVVIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.wpHAlAuSVKJnLqwMIs2jiHSd1gAZ9tF1PvbboWDhzl5aZDtWrPUHXBEQAB4QJOKhqQD9aH21MpKNhOJPcUfWkA"
+    },
+    {
+      "name": "search_no_such_object",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 0,
+        "entries_sha256": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "no_such_object",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MCwiZW50cmllc19zaGEyNTYiOiJUMVBOb1l3cnFnd0RWTHRmbWo3TDVlMFNxMDJPRWJxSFBDOFJGaElDdVVVIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoibm9fc3VjaF9vYmplY3QiLCJ3aXJlIjoiMS4yIn0.tOnxtT2olmjeJrnFAu82N5ZTONdaE0AwEPz4TyY5pcANwHn3UjnEMjyNZ9sWiDlaDfRPQqMZ5ulCqahNLgEA4g"
+    },
+    {
+      "name": "search_not_allowed",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 0,
+        "entries_sha256": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "not_allowed",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MCwiZW50cmllc19zaGEyNTYiOiJUMVBOb1l3cnFnd0RWTHRmbWo3TDVlMFNxMDJPRWJxSFBDOFJGaElDdVVVIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoibm90X2FsbG93ZWQiLCJ3aXJlIjoiMS4yIn0.0XjjyavlDDVTmOm5cRPWMK4BAg-fExRFRf0GgD8TQXjIZwHRMWc27J1ugqDG2tdrMgl5cKjhW-TM7LHPnGKn4A"
+    },
+    {
+      "name": "search_admin_limit",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 0,
+        "entries_sha256": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "admin_limit",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MCwiZW50cmllc19zaGEyNTYiOiJUMVBOb1l3cnFnd0RWTHRmbWo3TDVlMFNxMDJPRWJxSFBDOFJGaElDdVVVIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiYWRtaW5fbGltaXQiLCJ3aXJlIjoiMS4yIn0.c7-f32bQ8H-781E5WhDbVNoY3y9b2vaSK_sN1mbZxlWFAuwzaOA72VX4yRkyP5bkYo5wtC13o8L2UP99omeHHg"
+    },
+    {
+      "name": "search_session_ended",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "valid",
+      "reason": "ok",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 0,
+        "entries_sha256": "T1PNoYwrqgwDVLtfmj7L5e0Sq02OEbqHPC8RFhICuUU",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "session_ended",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MCwiZW50cmllc19zaGEyNTYiOiJUMVBOb1l3cnFnd0RWTHRmbWo3TDVlMFNxMDJPRWJxSFBDOFJGaElDdVVVIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoic2Vzc2lvbl9lbmRlZCIsIndpcmUiOiIxLjIifQ.UvD2Jd9okwYG1ZS_a347pF39wfIVlkC1Erlvt83vJulfcrCCbrmmJMvlczCLHdRFhmMFQoZB26t1OHEEQqd3Ag"
+    },
+    {
+      "name": "search_digest_differs",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "digest_mismatch",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alicf Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"]},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "DElLE7yaAKtj-zvx36sDFJvSYDKRBv4VaXOYJ1bt3R0",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiJERWxMRTd5YUFLdGotenZ4MzZzREZKdlNZREtSQnY0VmFYT1lKMWJ0M1IwIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.MWVii9-cR2ItQQmndcUHzHIRA0yOlcZMsJu_uFhvtObwDMoUMuyh9p5DiyxgnweivpYgAnVX_4lYL-1P2Iwm6w"
+    },
+    {
+      "name": "search_count_differs",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "count_mismatch",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alice Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"]},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 2,
+        "entries_sha256": "DElLE7yaAKtj-zvx36sDFJvSYDKRBv4VaXOYJ1bt3R0",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MiwiZW50cmllc19zaGEyNTYiOiJERWxMRTd5YUFLdGotenZ4MzZzREZKdlNZREtSQnY0VmFYT1lKMWJ0M1IwIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.Yb4BJ9IgGoz_TtiHJGMPv7-ZRBoo3O_m0c67gkKFkvY8DGJZYxNAfYbtVexpR0g-ym7aDYNo1qPghI8UcqLTfQ"
+    },
+    {
+      "name": "search_unknown_kind",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "unknown_kind",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"referral\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alice Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"]},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "YflQ1jfoAWTH3DnptePfX9ispnceICM05yF36KCZLcw",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiJZZmxRMWpmb0FXVEgzRG5wdGVQZlg5aXNwbmNlSUNNMDV5RjM2S0NaTGN3IiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.2AD7DnmCgOEIvNGMeUIUf5wLwdHQr0lT71XPJBODipRd31qbaKkCEZh455OfXCRlFwIJiDVRux8ocx0DYb2bLg"
+    },
+    {
+      "name": "search_unknown_member",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "unknown_member",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alice Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"],\"department\":\"IT\"},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "40xSYDjrsYna5dIkWdEwdDXMSOVxBrUFF2yIOHeg0aE",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiI0MHhTWURqcnNZbmE1ZElrV2RFd2REWE1TT1Z4QnJVRkYyeUlPSGVnMGFFIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.spmsdjvQnHiFHh0ghCfPT6NQR4Up4zd_mmWf_EVpCs149AXV6DocUs8T0qsgltLqHpZ6hPx0pcHXgqSXCScGhw"
+    },
+    {
+      "name": "search_more_without_next",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "bad_next",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"container\",\"which\":\"people\"}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 2,
+        "entries_sha256": "0WE78jlKV5zzQunpRXXcZZK5092iEts4WDgIm2ripYc",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "more",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MiwiZW50cmllc19zaGEyNTYiOiIwV0U3OGpsS1Y1enpRdW5wUlhYY1paSzUwOTJpRXRzNFdEZ0ltMnJpcFljIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoibW9yZSIsIndpcmUiOiIxLjIifQ.Pm_w_HKDIZMCzqZ6FWK30ZrWXNYzwOp62xa8GpIMuhD_FfawPkbCHLBxdln7JY63rhTYhDsqH7GmolpwxYuBhQ"
+    },
+    {
+      "name": "search_typ_is_bind",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-bind+jwt",
+      "expected": "invalid",
+      "reason": "bad_typ",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": "[{\"kind\":\"container\",\"which\":\"app\"},{\"kind\":\"user\",\"uid\":\"alice\",\"uuid\":\"8d37df62-57e2-85e9-b262-5c1baee45016\",\"cn\":\"Alice Example\",\"sn\":\"Example\",\"given_name\":\"Alice\",\"display_name\":\"Alice Example\",\"mail\":\"alice@example.com\",\"member_of\":[\"vpn-users\"]},{\"kind\":\"group\",\"cn\":\"vpn-users\",\"uuid\":\"035cbe83-72e7-882b-a601-a9849cd210ee\",\"description\":\"VPN users\",\"member\":[\"alice\"]}]",
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-bind+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "DElLE7yaAKtj-zvx36sDFJvSYDKRBv4VaXOYJ1bt3R0",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1iaW5kK2p3dCJ9.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiJERWxMRTd5YUFLdGotenZ4MzZzREZKdlNZREtSQnY0VmFYT1lKMWJ0M1IwIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.o67DoQPgo0QxXN_rMdqXWLck39gQnDFCJfYP5Ww_O2UJ68gQITN_yEHIQwR-vQlVz7EAgcpyEWDZDndoAEwETg"
+    },
+    {
+      "name": "search_entries_not_a_string",
+      "wire": "1.2",
+      "typ": "sigilen-netauth-ldap-result+jwt",
+      "expected": "invalid",
+      "reason": "entries_not_a_string",
+      "asked_want": {
+        "member": true,
+        "member_of": true
+      },
+      "entries": [
+        {
+          "kind": "container",
+          "which": "app"
+        },
+        {
+          "kind": "user",
+          "uid": "alice",
+          "uuid": "8d37df62-57e2-85e9-b262-5c1baee45016",
+          "cn": "Alice Example",
+          "sn": "Example",
+          "given_name": "Alice",
+          "display_name": "Alice Example",
+          "mail": "alice@example.com",
+          "member_of": [
+            "vpn-users"
+          ]
+        },
+        {
+          "kind": "group",
+          "cn": "vpn-users",
+          "uuid": "035cbe83-72e7-882b-a601-a9849cd210ee",
+          "description": "VPN users",
+          "member": [
+            "alice"
+          ]
+        }
+      ],
+      "verify_at": 1766448000,
+      "header": {
+        "alg": "ES256",
+        "kid": "DOvxvJiAdIqVWIkFt5hDtCunXLF0BV4-JGv4f-ALSm0",
+        "typ": "sigilen-netauth-ldap-result+jwt"
+      },
+      "claims": {
+        "app_id": "la_01EXAMPLE",
+        "aud": "urn:sigilen:connector:con_01EXAMPLE",
+        "conn_id": "0b1c2d3e-4f50-4162-8374-859607182930",
+        "count": 3,
+        "entries_sha256": "DElLE7yaAKtj-zvx36sDFJvSYDKRBv4VaXOYJ1bt3R0",
+        "exp": 1766448060,
+        "iat": 1766448000,
+        "iss": "https://tenant.example",
+        "jti": "EXAMPLE-answer-0001",
+        "req_jti": "AAECAwQFBgcICQoLDA0ODw",
+        "request_id": "3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b",
+        "status": "done",
+        "wire": "1.2"
+      },
+      "jws": "eyJhbGciOiJFUzI1NiIsImtpZCI6IkRPdnh2SmlBZElxVldJa0Z0NWhEdEN1blhMRjBCVjQtSkd2NGYtQUxTbTAiLCJ0eXAiOiJzaWdpbGVuLW5ldGF1dGgtbGRhcC1yZXN1bHQrand0In0.eyJhcHBfaWQiOiJsYV8wMUVYQU1QTEUiLCJhdWQiOiJ1cm46c2lnaWxlbjpjb25uZWN0b3I6Y29uXzAxRVhBTVBMRSIsImNvbm5faWQiOiIwYjFjMmQzZS00ZjUwLTQxNjItODM3NC04NTk2MDcxODI5MzAiLCJjb3VudCI6MywiZW50cmllc19zaGEyNTYiOiJERWxMRTd5YUFLdGotenZ4MzZzREZKdlNZREtSQnY0VmFYT1lKMWJ0M1IwIiwiZXhwIjoxNzY2NDQ4MDYwLCJpYXQiOjE3NjY0NDgwMDAsImlzcyI6Imh0dHBzOi8vdGVuYW50LmV4YW1wbGUiLCJqdGkiOiJFWEFNUExFLWFuc3dlci0wMDAxIiwicmVxX2p0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHciLCJyZXF1ZXN0X2lkIjoiM2YyYTFjNDQtNWI2ZC00ZTdmLThhOWItMGMxZDJlM2Y0YTViIiwic3RhdHVzIjoiZG9uZSIsIndpcmUiOiIxLjIifQ.tChf5z5G8hmpnKOy7U6cvbtTK9wA8V0pzjgsLJ08F_7sicNKLTzjtVba94PxykF1THJgxXnNJGq1RcwvVskdLA"
+    }
+  ]
+}
