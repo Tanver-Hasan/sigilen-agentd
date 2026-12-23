@@ -45,6 +45,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -176,6 +177,29 @@ func FetchJWKS(ctx context.Context, issuer string, client *http.Client) (int, er
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return 0, errors.New("reqauth: issuer must be an https URL")
 	}
+	return fetchJWKSOnce(ctx, issuer, client)
+}
+
+// FetchJWKSLoopbackHTTP is FetchJWKS for a caller whose own rule also allows
+// an http issuer on a loopback address (network login's local trials). Any
+// other http issuer is refused, as in FetchJWKS.
+func FetchJWKSLoopbackHTTP(ctx context.Context, issuer string, client *http.Client) (int, error) {
+	u, err := url.Parse(issuer)
+	if err != nil || u.Host == "" {
+		return 0, errors.New("reqauth: issuer must be an https URL")
+	}
+	if u.Scheme == "http" {
+		host := u.Hostname()
+		ip := net.ParseIP(host)
+		if host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+			return 0, errors.New("reqauth: issuer must be an https URL")
+		}
+		return fetchJWKSOnce(ctx, issuer, client)
+	}
+	return FetchJWKS(ctx, issuer, client)
+}
+
+func fetchJWKSOnce(ctx context.Context, issuer string, client *http.Client) (int, error) {
 	c := &jwksCache{url: strings.TrimSuffix(issuer, "/") + JWKSPath, client: jwksClient(client)}
 	keys, err := c.fetch(ctx)
 	if err != nil {

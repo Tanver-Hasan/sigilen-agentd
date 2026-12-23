@@ -83,7 +83,7 @@ func radiusChecks(ctx context.Context, opts Options) []Report {
 	return append(reports, timed(func() Report {
 		tctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		n, err := reqauth.FetchJWKS(tctx, cfg.Issuer, httpClient(opts, 5*time.Second))
+		n, err := reqauth.FetchJWKSLoopbackHTTP(tctx, cfg.Issuer, httpClient(opts, 5*time.Second))
 		if err != nil {
 			return Report{Name: nameTenant, Status: StatusFail, Detail: egress.ErrorKind(err) + ": " + innerError(err),
 				Hint: "allow outbound HTTPS to the tenant issuer; without it no RADIUS request gets an answer"}

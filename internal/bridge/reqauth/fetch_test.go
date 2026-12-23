@@ -70,3 +70,23 @@ func TestFetchJWKSRefusesRedirect(t *testing.T) {
 		t.Fatal("redirect followed")
 	}
 }
+
+func TestFetchJWKSLoopbackHTTP(t *testing.T) {
+	f := newFixture(t)
+	plain := httptest.NewServer(f.srv.Config.Handler)
+	t.Cleanup(plain.Close)
+	if n, err := FetchJWKSLoopbackHTTP(context.Background(), plain.URL, nil); err != nil || n != 1 {
+		t.Fatalf("http on loopback: n=%d err=%v", n, err)
+	}
+	if n, err := FetchJWKSLoopbackHTTP(context.Background(), f.issuer, f.srv.Client()); err != nil || n != 1 {
+		t.Fatalf("https: n=%d err=%v", n, err)
+	}
+	for _, issuer := range []string{"http://issuer.example", "http://192.0.2.1", "ftp://127.0.0.1", "http://"} {
+		if _, err := FetchJWKSLoopbackHTTP(context.Background(), issuer, nil); err == nil {
+			t.Fatalf("%s accepted", issuer)
+		}
+	}
+	if _, err := FetchJWKS(context.Background(), plain.URL, nil); err == nil {
+		t.Fatal("FetchJWKS accepted http on loopback")
+	}
+}

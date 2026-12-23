@@ -81,6 +81,19 @@ func TestRadiusClientCommands(t *testing.T) {
 
 func TestRadiusKeyCommands(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state.json")
+	// A stray argument stops flag parsing, so a later --state would be ignored and the default folder used.
+	for _, args := range [][]string{
+		{"key", "rotate", "stray", "--state", state},
+		{"key", "show", "stray", "--state", state},
+		{"client", "list", "stray", "--state", state},
+	} {
+		if _, code, msg := radiusCmd(t, args...); code != 2 || !strings.Contains(msg, "takes no arguments") {
+			t.Fatalf("%v: %d %q", args, code, msg)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(state), ifkey.FileName)); !os.IsNotExist(err) {
+		t.Fatalf("a refused command made a key: %v", err)
+	}
 	if _, code, msg := radiusCmd(t, "key", "show", "--state", state); code == 0 || !strings.Contains(msg, "no interface key yet") {
 		t.Fatalf("show without a key: %d %q", code, msg)
 	}

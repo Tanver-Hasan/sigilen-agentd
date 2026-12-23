@@ -101,6 +101,11 @@ func (s Secrets) Add(deviceID string, rotate bool) (*Secret, error) {
 	defer clear(data)
 	if err := put(s.Path(deviceID), data); err != nil {
 		if errors.Is(err, fs.ErrExist) {
+			// A file system that ignores case keeps one file for two ids that
+			// differ only in case: say so, rather than "already has a secret".
+			if _, lerr := s.Load(deviceID); errors.Is(lerr, errOtherDevice) {
+				return nil, errOtherDevice
+			}
 			return nil, ErrSecretExists
 		}
 		return nil, err

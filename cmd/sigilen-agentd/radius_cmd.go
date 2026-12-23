@@ -226,6 +226,9 @@ func cmdRadiusClientList(args []string, out io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if fs.NArg() > 0 {
+		return &exitError{code: 2, msg: "radius client list takes no arguments"}
+	}
 	secrets, err := openSecrets(*statePath)
 	if err != nil {
 		return err
@@ -398,6 +401,9 @@ func cmdRadiusKey(sub string, args []string, out io.Writer) error {
 	asJSON := fs.Bool("json", false, "emit JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if fs.NArg() > 0 {
+		return &exitError{code: 2, msg: "radius key " + sub + " takes no arguments"}
 	}
 	path, err := statePathOrDefault(*statePath)
 	if err != nil {
