@@ -46,6 +46,21 @@ Customer-network connector daemon (Go). It supervises a pinned connector transpo
 - `internal/bridge/testclient` — the reference client for `POST /v1/verify-credentials` (token, HPKE, body) and `POST /v1/resolve-groups` that the Sigilen Worker must match, including the response-signature check (`VerifyResponse`, go-jose; every call verifies when `ResponseKeys` is set).
 - `internal/bridge` — directory bridge (below).
 
+### sigilen-desktop (computer login client, preview)
+
+A second program in the same module, for end-user computers. It must never import the transport, the bridge, the console or the status packages, and `sigilen-agentd` must never import `internal/device` (`TestProgramsStaySeparate` pins both). It is not in any release artifact, package or image. The wire format is a contract with the Sigilen service (package comments of `proof`, `client` and `offline`; worked vectors in `internal/device/proof/testdata/vectors.json`): change it only together with the service.
+
+- `cmd/sigilen-desktop`: `enroll`, `status`, `heartbeat`, `policy show`, `user add`, `login` (a test command: no login screen integration), `version`. Codes and access passes come from a file or standard input only, and an unexpected argument is refused without repeating it. `version` is a `var`, as in the agent.
+- `internal/device/keystore`: P-256 signing keys behind an interface that never returns a private key. Only the `software` backend exists (owner-only files, reported to the tenant as the weaker binding); `tpm` and `secure_enclave` return `ErrNotImplemented`. Never fall back to software.
+- `internal/device/proof`: the signed objects (device proof, enrollment, user login, offline entry), go-jose only. `prooftest` is the strict verifier for tests, with published RFC example keys. A changed vector is a changed contract; regenerate with `go test ./internal/device/proof -update`.
+- `internal/device/client`: every route; https only (http to loopback), no redirects, no retries, bounded sizes, fixed errors. Only an exact, complete `allow` is an allow.
+- `internal/device/state`: `~/.sigilen-desktop/state.json` (`SIGILEN_DESKTOP_STATE`), separate from the agent's folder. No secret in it. Change it through `state.Update` (locked).
+- `internal/device/offline`: verifies the tenant-signed offline policy, stores it with the key that verified it and the login count in one file, verifies again on every `Decide`, and counts before it allows. `Log` is the signed offline log. A caller must let a person in only after `Decide` allowed **and** `Log.Append` succeeded.
+- `internal/device/posture`: standard library only, runs no command; what it cannot read is null.
+- `internal/device/filelock`: one lock file, released by the operating system when the holder exits (`flock`; an unshared handle on Windows).
+- `internal/device/devicetest`: the in-process tenant for tests. Nothing in a program imports it.
+- Logs: events are `desktop_*`. Never log a login, code, access pass, nonce, signed object, key or server text.
+
 ## Directory bridge (`internal/bridge`)
 
 Optional loopback HTTP server (`GET /v1/health`, `POST /v1/search`, `POST /v1/verify-credentials`, `POST /v1/resolve-groups`) that turns a narrow API into LDAP calls for the tenant Worker. Off unless `run --bridge-config <file>` (or `SIGILEN_BRIDGE_CONFIG`) is set; the config's `connector_id` must match the enrolled connector.

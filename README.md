@@ -31,6 +31,7 @@ The source is public so that you can read exactly what runs in your network.
 - [Troubleshooting](#troubleshooting)
 - [Operations](#operations)
 - [Not supported yet](#not-supported-yet)
+- [sigilen-desktop (preview, not for production)](#sigilen-desktop-preview-not-for-production)
 - [Build from source](#build-from-source)
 - [Verify a release](#verify-a-release)
 - [Security](#security)
@@ -1513,6 +1514,55 @@ Deleting the state folder removes the credentials and the password-encryption ke
 - Two agents running at once for the same connector (use [several connectors](#several-connectors-for-one-directory)).
 - A Windows installer (MSI), and a hosted apt or yum repository.
 - Checking each request to a private service against the route list inside the agent.
+
+## sigilen-desktop (preview, not for production)
+
+`sigilen-desktop` is a second, separate program in this repository: the client for Sigilen **computer login**, where a tenant decides who may log in to a Windows, Mac or Linux computer. It is not part of `sigilen-agentd`. It opens no tunnel, no directory bridge and no console, it is not in any release archive, package or image, and installing or upgrading the agent does not install it.
+
+What it does today:
+
+- creates a signing key for the computer and enrolls it with a tenant, using an enrollment code;
+- creates a signing key for each person on the computer and registers it with that person's access pass;
+- signs every request to the tenant, sends a heartbeat, and asks for a login decision;
+- fetches the signed offline policy, verifies it against the tenant's published keys, and keeps the last good one.
+
+What it does **not** do yet:
+
+- **It does not change how anyone logs in to the computer.** Nothing hooks into the Windows, macOS or Linux login screen; `login` is a test command that prints the decision. No command performs an offline login or uploads the offline log yet.
+- **Keys are files.** They are readable only by the account that runs the program (and, on Windows, administrators and SYSTEM), but anyone who can read them can copy them. TPM 2.0 and the Apple Secure Enclave are not supported yet. The tenant is told that the key is the weaker `software` kind.
+- It does not run in the background: each command does one thing and exits.
+- The heartbeat reports the operating system version only (not on macOS). Disk encryption, screen lock and firewall are reported as unknown.
+
+The tenant must have computer login switched on; otherwise every command that contacts it says so.
+
+### Build and try it
+
+```sh
+CGO_ENABLED=0 go build -trimpath -o sigilen-desktop ./cmd/sigilen-desktop
+
+# Paste the code or pass, then press Enter and Ctrl-D (Ctrl-Z, Enter on Windows).
+./sigilen-desktop enroll --issuer https://tenant.example --code-file -
+./sigilen-desktop user add --login person@tenant.example --pass-file -
+./sigilen-desktop login --user-key <id printed by user add> --event login
+```
+
+### Commands of sigilen-desktop
+
+| Command | What it does |
+| --- | --- |
+| `enroll --issuer <https url> --code-file <path\|-> [--display-name <name>]` | Creates the computer's key and enrolls it. The name defaults to the host name. Refused when the computer is already enrolled, before the code is sent. No key or state is kept when the tenant refuses. |
+| `status [--json]` | Shows what is stored on this computer. It does not contact the tenant. |
+| `heartbeat` | Sends one heartbeat and prints the computer's state in the tenant. |
+| `policy show` | Fetches and verifies the offline policy, keeps it, and prints a summary with the people in it. |
+| `user add --login <login> --pass-file <path\|->` | Creates a key for a person and registers it. Prints the user key id. |
+| `login --user-key <id> --event login\|unlock\|elevation\|remote\|ssh` | Asks for a decision and prints it. For development and tests. |
+| `version` | Prints `sigilen-desktop <version>`. |
+
+Every command but `version` takes `--state <path>`. Without it the state file is `SIGILEN_DESKTOP_STATE`, else `~/.sigilen-desktop/state.json`; keys, the offline policy and the offline log are kept beside it, owner-only. An enrollment code or access pass is read from a file or standard input only, never from the command line. Errors go to standard error, with JSON logs from level `warn` (set `SIGILEN_DESKTOP_LOG_LEVEL` to `debug`, `info`, `warn` or `error`).
+
+Exit codes: 0 for success, for `login` only when the decision is `allow`; 1 for an error, any other decision, or a computer that is blocked, retired or without its key; 2 for a usage error, or `status` on a computer that is not enrolled.
+
+When the tenant says that the computer is blocked or retired, the stored offline policy is deleted.
 
 ## Build from source
 
