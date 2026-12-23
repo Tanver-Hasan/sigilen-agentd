@@ -26,6 +26,7 @@ The source is public so that you can read exactly what runs in your network.
   - [Bridge configuration reference](#bridge-configuration-reference)
   - [Bridge endpoints](#bridge-endpoints)
   - [Sign-in result codes](#sign-in-result-codes)
+- [RADIUS (preview)](#radius-preview)
 - [Status and health reference](#status-and-health-reference)
 - [Diagnostics](#diagnostics)
 - [Troubleshooting](#troubleshooting)
@@ -137,10 +138,11 @@ What that design gives you:
 | --- | --- | --- |
 | Health report: state, reason codes, counts, versions, clock skew | Control plane | The agent's HTTPS connection |
 | The bridge's public encryption key | Control plane | With the heartbeat |
+| RADIUS sign-ins (only with the [RADIUS interface](#radius-preview)): user name, password or one-time code, the calling station and the device's id | Your tenant's authorization server | The agent's HTTPS connection, in a signed request |
 | Sign-in results: a result code, the allowed attributes, group names and identifiers | Your tenant's authorization server | Through the tunnel, in answer to a signed request |
 | Answers from your private services | The Sigilen service that asked | Through the tunnel |
 
-Never sent: directory passwords in readable form, the directory service account's password, the agent's credentials, file paths, host names or error text from your network.
+Never sent: directory passwords in readable form by the bridge, RADIUS shared secrets, the directory service account's password, the agent's credentials, file paths, host names or error text from your network.
 
 ## Status
 
@@ -459,13 +461,13 @@ For a liveness probe, use `sigilen-agentd status --live` (exit 0 alive, 1 a loop
 
 ## Network requirements
 
-Outbound only:
+Outbound only, unless you turn on the [RADIUS interface](#radius-preview), which your network devices reach on UDP 1812:
 
 | Destination | Port | Used by |
 | --- | --- | --- |
 | Connector network endpoints `region1.v2.argotunnel.com` and `region2.v2.argotunnel.com` (and the addresses they resolve to) | UDP 7844 (QUIC, required) and TCP 7844 | the connector transport |
 | The Sigilen control plane (for example `api.sigilen.com`) | TCP 443 (HTTPS) | enrollment, heartbeat, route sync |
-| Your tenant's issuer (bridge only) | TCP 443 (HTTPS) | the directory bridge's key fetch |
+| Your tenant's issuer (bridge and RADIUS interface only) | TCP 443 (HTTPS) | key fetch; sign-in decisions of the RADIUS interface |
 | Your directory servers (bridge only) | TCP 636 for `ldaps://`, TCP 389 for `ldap://` with StartTLS (or the port in `ldap.url`) | the directory bridge |
 
 The transport uses UDP 7844 (QUIC) and falls back to TCP 7844; allow both. `doctor` checks each endpoint. Its UDP check can only show that a socket opens and the name resolves; whether QUIC packets get through is seen at run time on the `tunnel` line of `status`.
@@ -480,7 +482,7 @@ A proxy that inspects TLS on these connections will break the agent.
 sigilen-agentd <command> [flags]
 ```
 
-Run any command with `--help` for its flags. Flags take one or two dashes (`-state` and `--state` are the same). Every command that takes `--state` uses, when it is not given, `SIGILEN_AGENTD_STATE`, else `~/.sigilen-agentd/state.json` in the home folder of the account that runs it. The files the agent keeps beside the state file (`routes.json`, `bridge-hpke.key`, `bridge-response.key`, `status.token`, `console.token`) are found from that path, so pass the same `--state` to every command.
+Run any command with `--help` for its flags. Flags take one or two dashes (`-state` and `--state` are the same). Every command that takes `--state` uses, when it is not given, `SIGILEN_AGENTD_STATE`, else `~/.sigilen-agentd/state.json` in the home folder of the account that runs it. The files the agent keeps beside the state file (`routes.json`, `bridge-hpke.key`, `bridge-response.key`, `netauth-interface.key`, `radius-clients`, `status.token`, `console.token`) are found from that path, so pass the same `--state` to every command.
 
 Exit codes:
 
@@ -503,6 +505,7 @@ Exit codes:
 | [`events`](#events) | Prints the running agent's recent events. |
 | [`directory test`, `lookup`, `verify`](#directory-test-lookup-verify) | Tries the directory the way the bridge would. |
 | [`bridge key show`, `rotate`](#bridge-key-show-rotate) | Shows or rotates the password-encryption key. |
+| [`radius client`, `radius test`, `radius key`](#radius-client-test-key) | Manages the network devices' shared secrets, tries a sign-in, and shows or rotates the key of the [RADIUS interface](#radius-preview). |
 | [`config show`](#config-show) | Prints the bridge configuration in force. |
 | `service run` | Windows only: the command the service manager starts. See [Windows notes](#windows-notes). |
 | `version` | Prints `sigilen-agentd <version>`. `--version` and `-v` do the same. A build that is not a release prints `dev` or `dev+<commit>`, and Sigilen shows its version as unknown rather than out of date. |
@@ -532,6 +535,7 @@ Starts the connector transport, the heartbeat (every 30 s), route sync (at start
 | `--state <path>` | see above | The state file written by `enroll`. |
 | `--transport <path>` | see below | The connector transport binary. |
 | `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG`, else off | The directory bridge config. Empty leaves the bridge off. |
+| `--radius-config <path>` | `SIGILEN_RADIUS_CONFIG`, else off | The [RADIUS interface](#radius-preview) config. Empty leaves it off. |
 | `--status-listen <addr>` | `127.0.0.1:7393` | Loopback address of the status listener. `""` turns it off (then `status`, `events`, `doctor`'s running-agent skew and the bundle's live sections cannot reach the agent). |
 | `--tunnel-metrics <addr\|auto>` | `auto` | Loopback address the transport's metrics listener uses. `auto` picks a free `127.0.0.1` port at every start. |
 | `--console-listen <addr>` | `SIGILEN_CONSOLE_LISTEN`, else off | Loopback address of the [local admin console](#local-admin-console), for example `127.0.0.1:7394`. |
@@ -541,7 +545,7 @@ Starts the connector transport, the heartbeat (every 30 s), route sync (at start
 
 The transport binary is looked for in this order: `--transport`; `SIGILEN_TRANSPORT`; `sigilen-transport` (`sigilen-transport.exe` on Windows) in the same folder as `sigilen-agentd`; `sigilen-transport` on `PATH`. `doctor` shows which one was used. The transport is started with its credential in its environment only (never on its command line), receives only an allow-listed set of environment variables, and is restarted when it exits, waiting 1 second after the first exit and doubling up to 5 minutes. On Linux and Windows the operating system stops the transport if the agent dies.
 
-Listeners that would bind to a non-loopback address are refused at start. If another agent already answers on the same state folder's status listener, `run` logs `agentd_previous_agent_running`; if the previous agent was killed without a clean stop, it logs `agentd_previous_agent_unclean`.
+Listeners that would bind to a non-loopback address are refused at start, except the RADIUS interface, which binds the address its config names. If another agent already answers on the same state folder's status listener, `run` logs `agentd_previous_agent_running`; if the previous agent was killed without a clean stop, it logs `agentd_previous_agent_unclean`.
 
 ### status
 
@@ -553,7 +557,7 @@ Reads the running agent's status listener, using `status.token` beside the state
 | `--json` | off | Prints the full snapshot as JSON (see [The status snapshot](#the-status-snapshot)). |
 | `--live` | off | Liveness only: prints `alive`, or `not alive: a loop is stuck (<loops>)`. |
 
-The text output has one line each for `overall`, `agent`, `tunnel`, `heartbeat`, `routes`, and, with the bridge, `bridge`, `bridge key`, `sign-ins` and `lockout` (and `attributes` when never-returned names were dropped from the allow-list), followed by a "next steps" block that explains every reason code (see [Reason codes](#reason-codes)).
+The text output has one line each for `overall`, `agent`, `tunnel`, `heartbeat`, `routes`, `route proxy`, `radius`, and, with the bridge, `bridge`, `bridge key`, `sign-ins` and `lockout` (and `attributes` when never-returned names were dropped from the allow-list), followed by a "next steps" block that explains every reason code (see [Reason codes](#reason-codes)).
 
 | Exit | Without `--live` | With `--live` |
 | --- | --- | --- |
@@ -572,6 +576,7 @@ Runs the [preflight checks](#doctor-checks) and prints one line per check: name,
 | `--state <path>` | see above | Only the connector id and control plane URL are read from it, never a credential. Also locates the files whose permissions are checked. |
 | `--control-plane <url>` | the enrolled one, else `SIGILEN_CONTROL_PLANE` | Control plane to check. Without one, its checks are skipped. |
 | `--bridge-config <path>` | `SIGILEN_BRIDGE_CONFIG` | Adds the bridge checks. It reads the bind password and binds as the service account. |
+| `--radius-config <path>` | `SIGILEN_RADIUS_CONFIG` | Adds the checks of the RADIUS interface. |
 | `--transport <path>` | as `run` finds it | Transport binary to check. |
 | `--json` | off | Prints `{"checks": [...], "ok": true\|false}` with full details, including endpoint host names and paths. |
 | `--verbose` | off | Shows endpoint host names and paths in the text output. |
@@ -664,6 +669,18 @@ Shows or replaces the bridge's password-encryption key (`bridge-hpke.key`) and i
 
 `rotate` reads and checks both key files (owner-only, valid) before it writes either, so a key file it refuses leaves both keys unchanged (`nothing was rotated: ...`). Both new keys get the same creation time. If the response-signing key cannot be written after the password-encryption key was, the command says so and exits non-zero; fix the cause and run `rotate` again: a run that finds the password-encryption key rotated within its grace period and the response-signing key older than it (or missing) rotates only the response-signing key, so the previous password-encryption key is kept for its grace period.
 
+### radius client, test, key
+
+| Command | Flags | What it does |
+| --- | --- | --- |
+| `radius client add <device-id>` | `--rotate` | Makes the device's shared secret (32 random bytes), stores it owner-only, and prints it once with its fingerprint. It does not replace a secret without `--rotate`. |
+| `radius client list` | `--json` | Lists device ids and fingerprints, never a secret. Exits 1 when a secret file is unusable. |
+| `radius client remove <device-id>` | | Deletes the secret. The running agent stops serving the device within a minute. |
+| `radius test` | `--device <id>`, `--user <name>` (required), `--password-file <path\|->`, `--code-file <path\|->`, `--radius-config <path>` | Sends a real sign-in to the running agent's listener, as the device would, and prints `outcome: access_accept`, `access_reject`, `access_challenge` or `no_answer`. |
+| `radius key show`, `rotate` | `--json` | Shows or replaces the key that signs the agent's requests to your tenant. The previous key signs until Sigilen confirms the new one, normally within 30 seconds. |
+
+All of them take `--state`. **`radius test` is a real sign-in, so a wrong password counts toward the account's lockout policy.** Without `--password-file` it prompts without echo. The agent answers the test only when this host's address is one of the device's source addresses in the console. It exits 0 on `access_accept` only.
+
 ### config show
 
 Prints the state file's path and the bridge configuration in force, with defaults filled in. The bind DN is shown only as `set` or `not set`; the bind password only as where it comes from (`file` or `environment variable <NAME>`), and it is never read.
@@ -741,6 +758,7 @@ The console needs no JavaScript and loads nothing from the network: its pages, c
 | `SIGILEN_CONTROL_PLANE` | Control plane base URL. | none | `enroll` (default of `--control-plane`); `doctor` (when neither the flag nor a state file gives one) |
 | `SIGILEN_TRANSPORT` | Path of the connector transport binary (same as `--transport`). | `sigilen-transport` beside the agent; `/usr/local/libexec/sigilen-transport` in the image | `run`, `doctor`, `bundle` |
 | `SIGILEN_BRIDGE_CONFIG` | Path of the directory bridge config (same as `--bridge-config`). | none (bridge off) | `run`, `doctor`, `bundle`, `directory`, `bridge key`, `config show` |
+| `SIGILEN_RADIUS_CONFIG` | Path of the RADIUS interface config (same as `--radius-config`). | none (RADIUS off) | `run`, `doctor`, `radius test` |
 | `SIGILEN_CONSOLE_LISTEN` | Loopback address of the local admin console (same as `--console-listen`). | none (console off) | `run` |
 | `SIGILEN_ROUTE_PROXY_LISTEN` | Loopback address of the route proxy (same as `--route-proxy-listen`). | none (proxy off) | `run` |
 | `SIGILEN_ROUTE_PROXY_MAX_AGE` | Maximum age of an unconfirmed route list (same as `--route-proxy-max-age`). | `10m` | `run` |
@@ -752,7 +770,7 @@ The console needs no JavaScript and loads nothing from the network: its pages, c
 
 The transport receives only an allow-list of the agent's environment: the variables above that are marked as passed to it, plus `PATH`, `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TZ`, `LANG`, `LC_ALL` and `NO_AUTOUPDATE`, and on Windows the usual system variables (`SystemRoot`, `TEMP`, `ProgramData`, `USERPROFILE` and similar). Nothing else, such as a bind password variable or cloud credentials, reaches it.
 
-`bundle` records whether each of `SIGILEN_AGENTD_STATE`, `SIGILEN_TRANSPORT`, `SIGILEN_BRIDGE_CONFIG`, `SIGILEN_CONTROL_PLANE`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TUNNEL_METRICS`, `TUNNEL_LOGLEVEL` and `TUNNEL_TRANSPORT_PROTOCOL` is set, never their values.
+`bundle` records whether each of `SIGILEN_AGENTD_STATE`, `SIGILEN_TRANSPORT`, `SIGILEN_BRIDGE_CONFIG`, `SIGILEN_RADIUS_CONFIG`, `SIGILEN_CONTROL_PLANE`, the proxy variables, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `TUNNEL_METRICS`, `TUNNEL_LOGLEVEL` and `TUNNEL_TRANSPORT_PROTOCOL` is set, never their values.
 
 ## Files and ports
 
@@ -768,9 +786,12 @@ The transport receives only an allow-list of the agent's environment: the variab
 | `bridge-hpke.key` | Beside the state file | `run` with a bridge config (first start), or `bridge key rotate` | The bridge's password-encryption private keys (current and previous) | Owner-only | `run` and `bridge key` refuse it. Restrict it, then run `bridge key rotate`. |
 | `bridge-account-ref.key` | Beside the state file | `run` with a bridge config (first start) | A random key that turns an account's immutable id into the opaque `account_ref` Sigilen uses to count failed sign-ins per account | Owner-only | `run` refuses it. Restrict it; if others may have read it, delete it (a new key is made at the next start, and failure counts start over). |
 | `bridge-response.key` | Beside the state file | `run` with a bridge config (first start), or `bridge key rotate` | The bridge's response-signing private keys (current and, during its grace period, the previous one, which signs only until Sigilen confirms the new key) | Owner-only | `run` and `bridge key` refuse it. Restrict it, then run `bridge key rotate`. |
+| `netauth-interface.key` | Beside the state file | `run` with a RADIUS config (first start), or `radius key rotate` | The private keys that sign the agent's network login requests (current and, for 24 hours after a rotation, the previous one) | Owner-only | `run` and `radius key` refuse it. Restrict it, then run `radius key rotate`. |
+| `radius-clients/client-<device id>.key` | Folder beside the state file | `radius client add` | One network device's RADIUS shared secret | Owner-only | The device is not served. Restrict it, then run `radius client add <device-id> --rotate`. |
 | `status.token` | Beside the state file | `run`, at every start, while the status listener is on; removed on a clean stop | The status listener's address and a random token | Owner-only | Only accounts that can read it can use `status`, `events`, `doctor`'s skew reading and `bundle`'s live sections. A file left behind after a crash is reported and replaced at the next start. |
 | `console.token` | Beside the state file | `run` with `--console-listen`; removed on a clean stop | The console's address and its current one-time sign-in code | Owner-only | Only accounts that can read it can sign in to the console. |
 | Bridge config | `--bridge-config` or `SIGILEN_BRIDGE_CONFIG` | You | The [bridge configuration](#bridge-configuration-reference) (JSON, at most 1 MiB) | Not checked by the agent; keep it writable by administrators only | An invalid file stops `run`. |
+| RADIUS config | `--radius-config` or `SIGILEN_RADIUS_CONFIG` | You | The [RADIUS interface configuration](#radius-preview) (JSON, no secret) | Not checked by the agent; keep it writable by administrators only | An invalid file stops `run`. |
 | Bind password file | `ldap.bind_password_file` | You | The service account's password, at most 4096 bytes; trailing line breaks are removed | Not enforced; `doctor` warns (`file_access:bind_password_file`) and prints the fix. Make it readable by the agent's account only. | A missing, empty or oversized file stops `run`. |
 | Directory CA file | `ldap.ca_file` | You | PEM certificates the directory's certificate must chain to | Not checked | A file with no PEM certificate stops `run`. |
 | Support bundle | `bundle --output`, else the current folder | `bundle` | See [Support bundle](#support-bundle) | Mode 0600 | |
@@ -781,7 +802,7 @@ The agent writes no log file: logs go to standard error (see [Logs](#logs)).
 
 ### Listeners
 
-Every listener is checked at start to be on a loopback address (`127.0.0.0/8`, `::1` or `localhost`); anything else stops `run`.
+Every listener except the RADIUS interface is checked at start to be on a loopback address (`127.0.0.0/8`, `::1` or `localhost`); anything else stops `run`.
 
 | Listener | Default | On when | Change it with |
 | --- | --- | --- | --- |
@@ -790,6 +811,7 @@ Every listener is checked at start to be on a loopback address (`127.0.0.0/8`, `
 | Local admin console | off; `127.0.0.1:7394` in the examples | `--console-listen` or `SIGILEN_CONSOLE_LISTEN` is set | the same flag or variable |
 | Transport metrics | a free `127.0.0.1` port, new at each start | always | `--tunnel-metrics 127.0.0.1:<port>` |
 | Route proxy | off; `127.0.0.1:7395` in the examples | `--route-proxy-listen` or `SIGILEN_ROUTE_PROXY_LISTEN` is set | the same flag or variable |
+| RADIUS interface | off; UDP 1812 on the address you name | a RADIUS config is given | `bind_address` and `port` in the RADIUS config. Not a loopback address: allow it in the host's firewall from your network devices only. |
 
 ### Route proxy
 
@@ -807,12 +829,13 @@ The proxy is off by default, and nothing changes until Sigilen registers the pro
 | Control plane `POST /connectors/enroll` | 443 | HTTPS, 30 s timeout | `enroll` | yes |
 | Control plane `POST /connectors/<id>/heartbeat` | 443 | HTTPS every 30 s, 15 s timeout | `run` | yes |
 | Control plane `GET /connectors/<id>/routes` | 443 | HTTPS every 30 s, 15 s timeout | `run` | yes |
-| Tenant issuer `<issuer>/.well-known/jwks.json` | 443 (or the issuer URL's port) | HTTPS | the bridge, `doctor` | yes |
+| Tenant issuer `<issuer>/.well-known/jwks.json` | 443 (or the issuer URL's port) | HTTPS | the bridge, the RADIUS interface, `doctor` | yes |
+| Tenant issuer `POST /netauth/v1/config` and `/netauth/v1/radius/decide` | 443 (or the issuer URL's port) | HTTPS, 10 s timeout; the device list every 60 s, one decision for each sign-in | the RADIUS interface | yes |
 | Directory servers | 636 (`ldaps://`) or 389 (`ldap://` with StartTLS), or the port in `ldap.url` | LDAP over TLS 1.2 or later | the bridge, `doctor`, `directory` | never |
 
 ## Protecting the agent's files
 
-The agent's secret files (the state file with the transport credential and agent credential, `bridge-hpke.key`, `bridge-account-ref.key`, `bridge-response.key`, `status.token` and `console.token`) are written owner-only and atomically. On Linux that is mode 0600. On Windows the agent creates each file with a protected access list (nothing inherited from the folder) that gives full control only to SYSTEM, the Administrators group and the account the agent runs as, which also becomes the owner, so the files stay private even in a folder that `Users` can read. The agent refuses to load the state file or the key when anyone else can read or change it; `doctor` reports each file and the bind password file you provide, with the exact command to fix it, for example:
+The agent's secret files (the state file with the transport credential and agent credential, `bridge-hpke.key`, `bridge-account-ref.key`, `bridge-response.key`, `netauth-interface.key`, the files in `radius-clients`, `status.token` and `console.token`) are written owner-only and atomically. On Linux that is mode 0600. On Windows the agent creates each file with a protected access list (nothing inherited from the folder) that gives full control only to SYSTEM, the Administrators group and the account the agent runs as, which also becomes the owner, so the files stay private even in a folder that `Users` can read. The agent refuses to load the state file or the key when anyone else can read or change it; `doctor` reports each file and the bind password file you provide, with the exact command to fix it, for example:
 
 ```powershell
 icacls "C:\ProgramData\sigilen-agentd\state.json" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F *<agent account SID>:F /remove *S-1-5-32-545
@@ -1191,6 +1214,49 @@ The `result` of a completed check, as returned to Sigilen and printed by `direct
 
 \* Only on a directory identified as Active Directory and while `ldap.trust_account_state_codes` is `true`; `false` otherwise.
 
+## RADIUS (preview)
+
+Lets a VPN gateway, firewall or other network device that speaks RADIUS sign people in through your Sigilen tenant. The device asks the agent, the agent asks the tenant over HTTPS, and the tenant decides. The agent decides nothing itself. It is off unless you pass a RADIUS config, and it needs network login turned on for your tenant.
+
+```json
+{
+  "bind_address": "192.0.2.10",
+  "issuer": "https://tenant.example.com",
+  "connector_id": "conn_..."
+}
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `bind_address` | required | The IP address of this host that the devices use. `0.0.0.0` and `::` are refused unless `allow_all_interfaces` is `true`. |
+| `port` | `1812` | UDP port. |
+| `allow_all_interfaces` | `false` | Permits listening on every interface. Name one address instead: on a host with several, answers might leave from another address, and devices ignore those. |
+| `issuer` | required | Your tenant's issuer URL (`https`). |
+| `connector_id` | required | The enrolled connector's id; anything else stops `run`. |
+| `workers` | `32` | Sign-ins decided at the same time (at most 256). More are dropped, and the device asks again. |
+| `rate_per_minute` | `300` | Requests per minute for each device (at most 6000). |
+
+To connect a device:
+
+1. In the Sigilen console, add the network device with its source addresses, and copy its id.
+2. On the agent's host, run `sigilen-agentd radius client add <device-id>`. Put the shared secret in the device and the fingerprint in the console. The secret itself never leaves this host.
+3. Start the agent with `--radius-config`, and allow UDP 1812 from the device in the host's firewall.
+4. In the device, choose **PAP**, turn on Message-Authenticator where there is a setting for it, and make sure its timeout and retries together last at least 12 seconds: the agent waits up to 10 seconds for the tenant.
+5. Try it with `sigilen-agentd radius test --device <device-id> --user <name>`.
+
+What the device gets:
+
+| Answer | When |
+| --- | --- |
+| Access-Accept | The tenant allowed exactly this sign-in, in a signed decision the agent verified. It may carry `Class`, `Filter-Id` and `Session-Timeout`. |
+| Access-Challenge | The tenant asks for a one-time code. |
+| Access-Reject | The tenant refused, or the request can never be allowed: CHAP, MS-CHAP and EAP are always refused. |
+| No answer | The tenant could not be reached or its decision could not be verified; the source address is unknown; the device is disabled, or its secret does not match the fingerprint; the packet is malformed or has no valid Message-Authenticator; the device is over its rate; or the tenant has not confirmed the device list for 10 minutes. |
+
+A device that repeats a request gets the first answer again; the tenant is not asked twice. `sigilen-agentd status` counts results and dropped packets by reason, and `sigilen-agentd doctor --radius-config <path>` checks the setup.
+
+RADIUS is an old protocol: it hides the password with MD5 and the shared secret, and encrypts nothing else. Keep the path between the device and the agent on a trusted network segment. The agent holds the password in memory only while it asks, and never logs it, the user name or the client's address.
+
 ## Status and health reference
 
 ### Overall states
@@ -1213,6 +1279,7 @@ The `result` of a completed check, as returned to Sigilen and printed by `direct
 | `routes_fail_closed` | degraded | The route list was emptied to deny every route: the stored list was unreadable (`load_failed`), or the control plane answered 401, 403 or 404, or sent an invalid list. | Check the connector in the Sigilen console; re-enroll if it was revoked or deleted. |
 | `ldap_unreachable` | degraded | The bridge could not bind to or read the directory on its last health check. | Run `doctor --bridge-config ...` to check the LDAP connection, certificate and service account. |
 | `jwks_unavailable` | degraded | The bridge could not fetch its issuer's signing keys, so it denies every request. | Allow outbound HTTPS to the tenant issuer and run `doctor --bridge-config ...`. |
+| `radius_not_serving` | degraded | The RADIUS interface is configured but answers no device: its listener is down, or the tenant has not confirmed the device list for 10 minutes. | Allow outbound HTTPS to the tenant issuer, check that network login is on for the tenant, and run `doctor --radius-config ...`. |
 | `clock_skew` | degraded | This host's clock differs from the control plane's by more than 120 seconds, which makes request tokens fail. | Synchronise the clock with NTP (on Windows `w32tm /resync`) and wait for the next heartbeat. |
 
 A network error, a 5xx or a 429 from the route endpoint keeps the last good route list.
@@ -1228,10 +1295,11 @@ See [Health endpoints](#health-endpoints). In short: `/healthz` and `status --li
 | Group | Fields |
 | --- | --- |
 | `overall` | `state`, `reasons` |
-| `agent` | `version`, `os`, `arch`, `pid`, `started_at`, `uptime_seconds`, `connector_id`, `control_plane_host`, `state_path`, `stuck_loops` (`supervisor`, `heartbeat`, `route_sync`) |
+| `agent` | `version`, `os`, `arch`, `pid`, `started_at`, `uptime_seconds`, `connector_id`, `control_plane_host`, `state_path`, `stuck_loops` (`supervisor`, `heartbeat`, `route_sync`, `radius_devices`) |
 | `control_plane` | `last_heartbeat_attempt_at`, `last_heartbeat_success_at`, `last_http_status`, `consecutive_failures`, `last_error_kind` (for example `timeout`, `dns`, `tls`, `connect_failed`, `proxy_failed`, `http_status`), `health_report` (`stored`, `rejected`, `absent` or `unknown`), `clock_skew_seconds` |
 | `routes` | `count`, `count_by_kind` (`agent`, `first_party`), `last_sync_attempt_at`, `last_sync_success_at`, `last_sync_error_kind`, `fail_closed`, `fail_closed_reason` |
 | `tunnel` | `state` (`starting`, `running`, `backing_off`, `stopped`), `restart_count`, `last_exit_reason`, `transport_version`, `metrics_address`, `ready`, `connections`, `last_metrics_read_at`, `last_metrics_error_kind` |
+| `radius` | `enabled`, `listen`, `listening`, `serving`, `list_confirmed_at`, `list_error_kind`, `devices_listed`, `devices_served`, `devices_invalid`, `requests` (`by_result`, `no_answer_by_reason`, `dropped_by_reason`, `last_request_at`, `last_allow_at`), `interface_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`, `signing_kid`) |
 | `bridge` | `enabled`, `listen`, `ldap_tls_mode`, `ldap_server_name`, `ldap_reachable`, `ldap_checked_at`, `open_cursors`, `secret_attributes_dropped` (never-returned names dropped from `ldap.allowed_attributes`; a count), `jwks` (`last_fetch_at`, `last_fetch_ok`, `last_success_at`, `key_count`), `requests` (`authorized`, `denied`, `denied_by_reason`), `authentications` (`total`, `by_result`), `hpke_key` (`kid`, `created_at`, `previous_kid`, `previous_not_after`), `response_key` (the response-signing key: `kid`, `created_at`, `previous_kid`, `previous_not_after`, and `signing_kid`, the key that signs now: the newest one Sigilen confirmed, else the current key), `lockout` (`policy`: `domain`, `unreadable`, `not_active_directory` or `unknown`; `directory_threshold`, `directory_lockout_duration_seconds`, `configured_max_failures`, `effective_max_failures`, `effective_cooldown_seconds`, `reduced`, `read_at`) |
 
 ### What the heartbeat reports to Sigilen
@@ -1247,6 +1315,7 @@ Every 30 seconds the agent sends the control plane its version and a health repo
 | Bridge | whether it is on, whether the directory was reachable, `ldaps` or `starttls`, open paged searches, denied requests |
 | Clock | the measured clock skew in seconds |
 | Bridge keys | the current password-encryption public key and, during its grace period, the previous one (key id, suite, public key, creation and end times) |
+| Interface keys | only with the RADIUS interface: the public key that verifies its requests and, after a rotation, the previous one (key id, public key, creation time) |
 
 It never contains a credential, a password, a file path, a host name, a DN, a filter, a sign-in name, directory data or error text. The control plane answers whether it stored the report; `status` shows that as `health report stored` on the `heartbeat` line.
 
@@ -1262,7 +1331,7 @@ In the order they run. A check marked "skipped" did not run because one it depen
 | `control_plane_https` | An unauthenticated HTTPS request to the control plane (15 s); any HTTP status proves reachability and TLS. | Fails on a network, DNS, TLS or proxy error; warns when the answer came without TLS. |
 | `clock_skew` | This host's clock against the control plane's `Date` header, plus the skew the running agent measured. | Warns above 30 s; fails above 120 s. |
 | `proxy:control_plane` | Which proxy the agent would use for the control plane. | Warns when a proxy variable is not a valid URL. |
-| `file_access:<state file>`, `file_access:bridge-hpke.key`, `file_access:bridge-account-ref.key`, `file_access:bridge-response.key`, `file_access:status.token`, `file_access:console.token` | Who can read or change each file that exists (metadata only; nothing is opened). | Warns when anyone but the owner can, with the `chmod` or `icacls` command that fixes it. |
+| `file_access:<state file>`, `file_access:bridge-hpke.key`, `file_access:bridge-account-ref.key`, `file_access:bridge-response.key`, `file_access:netauth-interface.key`, `file_access:status.token`, `file_access:console.token` | Who can read or change each file that exists (metadata only; nothing is opened). | Warns when anyone but the owner can, with the `chmod` or `icacls` command that fixes it. |
 | `bridge_config` | The bridge config loads and names the enrolled connector. | Fails on any [rejecting rule](#rules-that-reject-a-config) or a different `connector_id`. Warns, naming them, when `ldap.allowed_attributes` lists [never-returned](#never-returned) attributes (they are dropped). |
 | `file_access:bind_password_file` | Who can read the bind password file. | Warns when it is not owner-only. |
 | `bridge_hpke_key` | The password-encryption key loads. | Warns when there is none yet; fails when it cannot be read or is not owner-only. |
@@ -1273,6 +1342,10 @@ In the order they run. A check marked "skipped" did not run because one it depen
 | `ldap_bind` | A bind as the service account (one attempt, never retried). | Fails when the credentials are refused or the directory is unavailable. |
 | `ldap_base_dn` | The base DN can be read. | Fails when it does not exist or the service account cannot read it. |
 | `ldap_lockout_policy` | The lockout policy, read the way the bridge does, and the failure budget that results. | Warns when the policy cannot be read, or when it lowers `auth.max_failures`. |
+| `radius_config` | The RADIUS config loads and names the enrolled connector. | Fails when it does not; warns when `allow_all_interfaces` is set. |
+| `radius_bind` | The address belongs to this host and the port is free, or held by the running agent. | Fails otherwise. |
+| `radius_clients`, `file_access:radius-client:<device id>` | Shared secrets exist on this host, and who can read each file (metadata only). | Warns when there is none, or when a file is not owner-only. |
+| `radius_tenant` | The tenant's keys can be fetched. | Fails when they cannot. |
 
 The `ldap_*` checks after `ldap_tls`, and `ldap_bind` in particular, need the bind password; the support bundle skips them.
 
@@ -1419,7 +1492,7 @@ Until the restart, the bridge binds with the old password and its health checks 
 
 ### Logs
 
-`run` writes one JSON object per line to standard error, each with a snake_case `event` name, for example `agentd_starting`, `agentd_transport_connected`, `agentd_routes_synced` or `bridge_request`. Logs never contain credentials, passwords, filters, user DNs, sign-in names or the attributes a sign-in returns; a sign-in check logs one event with the result code, the duration, whether the user was found and the directory kind.
+`run` writes one JSON object per line to standard error, each with a snake_case `event` name, for example `agentd_starting`, `agentd_transport_connected`, `agentd_routes_synced` or `bridge_request`. Logs never contain credentials, passwords, filters, user DNs, sign-in names or the attributes a sign-in returns; a sign-in check logs one event with the result code, the duration, whether the user was found and the directory kind. A RADIUS sign-in logs one `radius_decision` event with the device id, the result, the duration, the method and the MFA mode.
 
 | Level | Logs |
 | --- | --- |
@@ -1508,6 +1581,7 @@ Deleting the state folder removes the credentials and the password-encryption ke
 
 ## Not supported yet
 
+- RADIUS accounting, CHAP, MS-CHAP, EAP (including 802.1X Wi-Fi), RADIUS over TLS, and a console screen for the RADIUS interface.
 - Directory sync: the bridge checks each sign-in live and copies nothing.
 - Kerberos sign-in.
 - Password change or reset through the bridge.

@@ -389,3 +389,37 @@ The Windows service runs as LocalSystem, and the packages and the chart decide w
 ### Tests
 
 - `internal/winsvc/winsvc_windows_test.go`, `cmd/sigilen-agentd/service_cmd_test.go`, `cmd/sigilen-agentd/enroll_skip_test.go`, `deploy/helm/test.sh`, and the `packaging` and `windows` jobs of `.github/workflows/ci.yml`.
+
+## T17. The RADIUS interface lets someone in, or gives away a password
+
+**Severity:** critical · **Status:** partial
+
+The RADIUS interface (preview, off by default) listens on the customer network and answers VPN gateways and firewalls. An Access-Accept opens the network. Anyone who can send a packet to it, sit between a device and the agent, or answer in the tenant's name could try to turn a refusal into an accept, guess passwords, learn a password, or make one sign-in count twice. RADIUS uses MD5 and does not encrypt a packet; the 2024 "Blast-RADIUS" attack forges answers to requests that carry no Message-Authenticator.
+
+### Controls
+
+- Off unless `run` gets a RADIUS config that names the enrolled connector. The config names one address; an unspecified address needs `allow_all_interfaces`. This is the only exception to the loopback rule (owner decision, 23 December 2026). (`internal/radius/config.go`)
+- A request is dropped without an answer unless its source address belongs to a device that the tenant lists as enabled and for which this host holds the secret with the listed fingerprint, and unless it carries a valid Message-Authenticator. Every answer carries one as its first attribute. (`internal/radius/server.go`, `internal/radius/wire`)
+- MD5 and HMAC-MD5 are used only where RADIUS needs them, from the standard library, in one package; a test refuses the import anywhere else. (`internal/radius/wire/md5.go`)
+- CHAP, MS-CHAP and EAP are always refused.
+- Shared secrets are 32 random bytes, made on the host, shown once and stored owner-only. Only a SHA-256 fingerprint leaves the host. (`internal/radius/secrets.go`)
+- Only the tenant decides. Requests are signed with an ES256 key that only this agent holds. A decision counts only when its signature verifies against the pinned issuer's keys and its type, audience, times, request id, device id and token id match the request; only the exact word `allow` becomes Access-Accept. Anything else gets no answer. There is no cached or offline decision. (`internal/netauth`)
+- A repeated packet gets the stored answer and never causes a second decision. The store is bounded; when it is full, new requests are dropped. Requests are limited for each device and in total. (`internal/radius/limits.go`)
+- When the tenant has not confirmed the device list for 10 minutes, nothing is served. The list is never written to disk.
+- The password buffer and the packet are cleared after the decision. Logs and status hold the device id, codes, counts and durations, never the user name, password, State, shared secret or client address. Drops are logged at most once a minute for each reason and device.
+
+### Gaps
+
+- Someone who can read the path between the device and the agent sees user names, and can attack the shared secret offline; with a random 32-byte secret that is not practical, with a secret typed by hand it is. RADIUS over TLS is not built.
+- UDP source addresses can be forged. The Message-Authenticator is the control; the address list only narrows who can try.
+- The tenant receives the password over HTTPS, not encrypted to a second key. Go cannot guarantee that no copy of a password stays in memory: the JSON body and strings are freed, not cleared.
+- The store of answers is in memory, so a packet repeated across a restart can be decided a second time.
+- Two agents that serve one device do not share the store of answers.
+- The interface key is a file, not in a hardware or OS key store (as T10).
+- `radius_not_serving` is not in the health report yet, so Sigilen does not see it.
+
+### Tests
+
+- `internal/radius/server_test.go`: through a real UDP socket and an in-process tenant: allow, deny, challenge then allow; each silent drop; repeats; replayed, forged, expired and mismatched decisions; tenant down; stale list; unlisted source; fingerprint mismatch; refused methods; rate, concurrency and shutdown; logs without identities or secrets.
+- `internal/radius/radius_test.go`, `internal/radius/wire/wire_test.go`: config rules, secret files, bounds; RFC example packets, fuzzing, the MD5 import rule.
+- `internal/netauth/client_test.go`, `internal/netauth/vectors_test.go`, `internal/netauth/ifkey/ifkey_test.go`, `internal/doctor/radius_test.go`, `cmd/sigilen-agentd/radius_cmd_test.go`.
