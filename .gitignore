@@ -1,6 +1,8 @@
 /dist/
 /sigilen-agentd
 /sigilen-agentd.exe
+/sigilen-desktop
+/sigilen-desktop.exe
 *.test
 *.out
 state.json
