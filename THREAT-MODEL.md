@@ -398,7 +398,7 @@ The RADIUS interface (preview, off by default) listens on the customer network a
 
 ### Controls
 
-- Off unless `run` gets a RADIUS config that names the enrolled connector. The config names one address; an unspecified address needs `allow_all_interfaces`. This is the only exception to the loopback rule (owner decision, 23 December 2026). (`internal/radius/config.go`)
+- Off unless `run` gets a RADIUS config that names the enrolled connector. The config names one address; an unspecified address needs `allow_all_interfaces`. This and the LDAP interface (T18) are the only exceptions to the loopback rule (owner decisions, 23 December 2026). (`internal/radius/config.go`)
 - A request is dropped without an answer unless its source address belongs to a device that the tenant lists as enabled and for which this host holds the secret with the listed fingerprint, and unless it carries a valid Message-Authenticator. Every answer carries one as its first attribute. (`internal/radius/server.go`, `internal/radius/wire`)
 - MD5 and HMAC-MD5 are used only where RADIUS needs them, from the standard library, in one package; a test refuses the import anywhere else. (`internal/radius/wire/md5.go`)
 - CHAP, MS-CHAP and EAP are always refused.
@@ -430,3 +430,45 @@ The RADIUS interface (preview, off by default) listens on the customer network a
 - `internal/radius/format11_test.go`, `internal/netauth/attributes_test.go`, `internal/radius/wire/attributes_test.go`: push approval and each refusal (unknown, reused, another device's and another user's State, too many challenges), repeats of a challenge step, strict attributes and permissions, worked answers, answers too large, an older tenant.
 - `internal/radius/radius_test.go`, `internal/radius/wire/wire_test.go`: config rules, secret files, bounds; RFC example packets, fuzzing, the MD5 import rule.
 - `internal/netauth/client_test.go`, `internal/netauth/vectors_test.go`, `internal/netauth/ifkey/ifkey_test.go`, `internal/doctor/radius_test.go`, `cmd/sigilen-agentd/radius_cmd_test.go`.
+
+## T18. The LDAP interface lets someone in, gives away directory data, or is brought down
+
+**Severity:** critical · **Status:** partial
+
+The LDAP interface (preview, off by default) listens on the customer network and answers applications that can only use LDAP. A successful bind signs a person in; a search returns names, email addresses and groups. Anyone who can connect could try to guess passwords, read the directory without the right to, forge or replay the tenant's answer, or send malformed messages to a parser that this repository wrote itself.
+
+### Controls
+
+- Off unless `run` gets an LDAP interface config that names the enrolled connector. The config names one address; an unspecified address needs `allow_all_interfaces`. (`internal/ldapserver/config.go`, `internal/netauth/listener`)
+- LDAPS only: no clear-text port, and StartTLS is refused, so there is nothing to strip. TLS is `crypto/tls` with version 1.2 as the minimum and no cipher list of its own. (`internal/ldapserver/server.go`)
+- A connection from an address that no enabled application lists is closed before the TLS handshake. At most 256 connections, 32 from one address; deadlines for the handshake, an idle connection, a message, an answer and a search; a rate gate for each application.
+- Only the tenant decides. Each bind is one signed call and is never repeated. An answer counts only when its ES256 signature verifies against the pinned issuer's keys, it has the type for that kind of answer, and its token id, request id, connection id and application id match. The entries of a search are tied to the signed answer by their SHA-256. Anything else is `unavailable (52)`. There is no stored directory, no stored password and no earlier answer to fall back on. (`internal/netauth/ldap.go`)
+- No anonymous access. Before a bind only the root DSE can be read, and it names no tree. A bind with an empty password is refused, never treated as success. A wrong password, an unknown person and a refusal by policy have the same result code.
+- An application sees only its own tree. A person's session reads that person's own entry only. A session belongs to one connection, and ends with a new bind, at its end time, and when the tenant changes, disables or removes the application or its addresses, sign-in method or certificate pin.
+- One parser for each thing: the agent alone parses DNs and sends typed references; the tenant alone evaluates filters, which the agent passes on in a fixed grammar. (`internal/ldapserver/dn`, `internal/ldapserver/proto`)
+- The BER and LDAP codec is strict, knows only the messages that are supported, and bounds size, nesting, filter terms, attributes and controls before it allocates. It is fuzzed, and compared with an independent implementation in tests. A panic in one connection closes that connection only. (`internal/ldapserver/ber`, `internal/ldapserver/proto`)
+- A search answer is never cut short in silence: a group that is too large is an error, and a page with one bad entry is refused whole, so an application does not remove people because of a partial list.
+- The certificate's key file must be owner-only; it never leaves the host. A bad renewal keeps the old pair. When the certificate expires the interface closes its port and its connections. (`internal/ldapserver/certificate.go`)
+- An optional pin of an application's client certificate is checked by the agent and again by the tenant.
+- After ten minutes without a confirmed list of applications, nothing is served. The list is never written to disk.
+- Logs, status and the heartbeat hold application ids, codes, counts and durations: never a DN, user name, filter, attribute value, password, session, cursor, certificate subject or client address. A refusal never repeats what the client sent and carries at most one of a few fixed texts.
+
+### Gaps
+
+- An application that does not check the certificate can be led to a false server and gives it the passwords. An app password limits the loss to one application.
+- An app password is one factor. A code typed after the password can be phished in real time. An approval on the phone is not possible over LDAP.
+- An application that is taken over can read every person and group that the tenant shows to it, and sees the passwords typed into it.
+- Whoever controls the running agent sees the passwords and entries that pass through it.
+- Source addresses narrow who can try; behind address translation many hosts share one. The port answers a TCP connection from anywhere, so a host firewall is still needed.
+- With TLS 1.2 the Go defaults still allow ECDHE suites with AES-CBC and SHA-1 for old clients.
+- Go cannot guarantee that no copy of a password stays in memory: buffers are cleared, strings and the JSON body are freed, not cleared.
+- The limit on wrong passwords is the tenant's. The agent limits the rate only.
+- The interface key is a file, not in a hardware or OS key store (as T10).
+- DNs contain user names, and the older application may log them.
+
+### Tests
+
+- `internal/ldapserver/server_test.go`: over real TLS connections and an in-process tenant: each row of the protocol table; unlisted source; two applications at one address; forged, mismatched and missing answers; paging; limits and deadlines; ended sessions; certificate renewal, bad renewal and expiry; the client certificate pin; a log scan for identities and secrets.
+- `internal/ldapserver/interop_test.go`: the OpenLDAP and OpenSSL command-line tools against the listener (a CI job).
+- `internal/ldapserver/ber`, `internal/ldapserver/dn`, `internal/ldapserver/proto`: tables, bounds, fuzz targets, comparison with an independent codec.
+- `internal/netauth/ldapvectors_test.go`, `internal/netauth/listener/listener_test.go`, `internal/doctor/ldap_test.go`, `internal/status/ldap_test.go`, `cmd/sigilen-agentd/ldap_cmd_test.go`.
