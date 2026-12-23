@@ -149,7 +149,7 @@ Usage:
   sigilen-agentd radius test --device <device-id> --user <name> [--password-file <path|->] [--code-file <path|->]
                         [--radius-config <path>] [--state <path>]
   sigilen-agentd radius key show|rotate [--state <path>] [--json]
-  sigilen-agentd config show [--bridge-config <path>] [--state <path>]
+  sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--state <path>]
   sigilen-agentd service run --log-file <path> [run flags]   (Windows service manager only)
   sigilen-agentd version
 

@@ -18,6 +18,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/ifkey"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius/wire"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 )
 
@@ -298,6 +299,37 @@ func cmdRadiusClientRemove(args []string, out io.Writer) error {
 
 const radiusTestWarning = "This is a real sign-in as this user. A wrong password counts toward the account's lockout policy."
 
+// maxTestSteps bounds the challenges that one "radius test" answers; the
+// tenant gives up on a push after fewer.
+const maxTestSteps = 10
+
+// readChallengeAnswer is readRadiusSecretLine for the answer to a challenge,
+// which may be empty. ended is true when standard input has no further line.
+func readChallengeAnswer(file, prompt string) (answer []byte, ended bool, err error) {
+	if file == "-" {
+		in := &countingReader{r: stdinReader}
+		answer, err = readLine(io.LimitReader(in, 2048))
+		ended = in.n == 0
+	} else {
+		answer, err = readRadiusSecretLine("code-file", file, prompt)
+	}
+	if errors.Is(err, errEmptyPassword) {
+		return []byte{}, ended, nil
+	}
+	return answer, ended, err
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
 // readRadiusSecretLine reads a password or code from file (- is standard
 // input) or, without a file, from a no-echo prompt on the terminal.
 func readRadiusSecretLine(flagName, file, prompt string) ([]byte, error) {
@@ -333,7 +365,7 @@ func cmdRadiusTest(args []string, out io.Writer) error {
 	device := fs.String("device", "", "id of the network device to test as")
 	user := fs.String("user", "", "the user name to sign in with")
 	passwordFile := fs.String("password-file", "", "read the password from this file; - reads standard input (default: prompt on the terminal)")
-	codeFile := fs.String("code-file", "", "read the one-time code, if one is asked for, from this file; - reads the next line of standard input")
+	codeFile := fs.String("code-file", "", "read the answer to a challenge (a one-time code, or anything for a push approval) from this file, once; - reads a line of standard input for each challenge")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -371,23 +403,36 @@ func cmdRadiusTest(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "outcome: %s\n", res.Outcome)
-	if res.Outcome == radius.ProbeChallenge && (*codeFile != "" || *passwordFile == "") {
-		code, err := readRadiusSecretLine("code-file", *codeFile, res.Prompt+": ")
+	show := func() {
+		fmt.Fprintf(out, "outcome: %s\n", res.Outcome)
+		if res.Outcome == radius.ProbeChallenge {
+			fmt.Fprintf(out, "message: %s\n", heartbeat.Printable(res.Prompt, wire.MaxValue))
+		}
+	}
+	show()
+	answers := *codeFile != "" || *passwordFile == ""
+	for step := 0; answers && res.Outcome == radius.ProbeChallenge && step < maxTestSteps; step++ {
+		answer, ended, err := readChallengeAnswer(*codeFile, "Answer: ")
 		if err != nil {
 			return &exitError{code: 2, msg: err.Error()}
 		}
-		defer clear(code)
-		if res, err = radius.Probe(ctx, to, sec, *user, code, res.State); err != nil {
+		if ended {
+			break
+		}
+		res, err = radius.Probe(ctx, to, sec, *user, answer, res.State)
+		clear(answer)
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "outcome: %s\n", res.Outcome)
+		show()
+		// A file holds one answer.
+		answers = *codeFile == "" || *codeFile == "-"
 	}
 	switch res.Outcome {
 	case radius.ProbeAccept:
 		return nil
 	case radius.ProbeChallenge:
-		return &exitError{code: 1, msg: "a one-time code is required; pass it with --code-file"}
+		return &exitError{code: 1, msg: "the challenge above is not answered; run the test on a terminal, or pass the answer with --code-file (- reads one line for each challenge)"}
 	case radius.ProbeNoAnswer:
 		return &exitError{code: 1, msg: "no answer. The agent answers only a device that the console lists as enabled, with this secret's fingerprint, " +
 			"and from its source addresses: to test from this host, " + to.Addr().String() + " must be one of them. \"sigilen-agentd status\" shows why requests were dropped"}

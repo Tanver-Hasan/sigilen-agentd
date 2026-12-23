@@ -5,6 +5,8 @@ import (
 	"io"
 )
 
+var errEmptyPassword = errors.New("the password is empty")
+
 // readLine reads one line (at most 1024 bytes of password) byte by byte, so
 // nothing past the newline is consumed or buffered. The newline (and a
 // preceding carriage return) is removed.
@@ -34,7 +36,7 @@ func readLine(r io.Reader) ([]byte, error) {
 	}
 	line = trimNewline(append(line, '\n'))
 	if len(line) == 0 {
-		return nil, errors.New("the password is empty")
+		return nil, errEmptyPassword
 	}
 	return line, nil
 }

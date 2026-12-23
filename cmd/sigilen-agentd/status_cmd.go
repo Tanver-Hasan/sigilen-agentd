@@ -295,9 +295,20 @@ func writeRadiusLines(line func(name, state, detail string), r *status.Radius, n
 		detail := fmt.Sprintf("%d unusable list entries", r.DevicesInvalid)
 		if r.ListErrorKind != "" {
 			detail += ", last refresh failed (" + r.ListErrorKind + ")"
+			if doctor.OldTenant(r.ListErrorKind) {
+				detail += ": the tenant does not know this agent's wire format"
+			}
 		}
 		line("radius list", "attention", detail)
 	}
+	for _, id := range slices.Sorted(maps.Keys(r.NotServed)) {
+		state := "attention"
+		if r.NotServed[id] == "disabled" { // on purpose, in the console
+			state = "-"
+		}
+		line("radius device", state, id+" is not served ("+r.NotServed[id]+")")
+	}
+	line("radius grant", "-", doctor.RadiusPermits(r.ReturnedAttributes))
 	q := r.Requests
 	requests := "answered or refused: " + countList(q.ByResult)
 	if len(q.NoAnswerByReason) > 0 {
