@@ -454,3 +454,16 @@ func TestRouteProxyNotSent(t *testing.T) {
 		t.Fatalf("other reasons must be kept: %v", h["reasons"])
 	}
 }
+
+// Nor is the RADIUS interface.
+func TestRadiusNotSent(t *testing.T) {
+	s := readySnapshot()
+	s.Radius = status.Radius{Enabled: true, Listen: "192.0.2.1:1812"}
+	if ev := status.Evaluate(s); !slices.Contains(ev.Reasons, status.ReasonRadiusNotServing) {
+		t.Fatalf("snapshot does not carry the reason: %+v", ev)
+	}
+	raw, h := body(t, s)
+	if h["overall"] != "ok" || h["reasons"] != nil || strings.Contains(string(raw), "radius") || strings.Contains(string(raw), "1812") {
+		t.Fatalf("body: %s", raw)
+	}
+}

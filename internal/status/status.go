@@ -24,7 +24,8 @@
 //	agent.control_plane_host          host[:port] of the control plane URL only
 //	agent.state_path                  path of the state file (path only)
 //	agent.stuck_loops                 names of loops that have not ticked within LivenessFactor x their
-//	                                  interval ("supervisor", "heartbeat", "route_sync"); [] when alive
+//	                                  interval ("supervisor", "heartbeat", "route_sync", and "radius_devices"
+//	                                  with a RADIUS config); [] when alive
 //	control_plane.last_heartbeat_attempt_at   null until the first attempt
 //	control_plane.last_heartbeat_success_at   null until the first success
 //	control_plane.last_http_status    last HTTP status, 0 when no response
@@ -113,6 +114,23 @@
 //	bridge.lockout.reduced            true when effective_max_failures < configured_max_failures
 //	bridge.lockout.read_at            when the policy was last read (null before)
 //
+//	radius.enabled, radius.listen     true with a RADIUS config (off by default); its listen address
+//	radius.listening                  the listener is up
+//	radius.serving                    the device list in force was confirmed by the tenant recently enough;
+//	                                  false: no device is answered
+//	radius.list_confirmed_at          when the tenant last confirmed the list; null when never
+//	radius.list_error_kind            why the last refresh failed; "" after a success
+//	radius.devices_listed, radius.devices_served, radius.devices_invalid
+//	                                  devices in the list; those enabled with the right local secret;
+//	                                  entries this agent could not use
+//	radius.requests.by_result         {"allow" | "deny" | "challenge" | "refused" | "no_answer": n}
+//	radius.requests.no_answer_by_reason, radius.requests.dropped_by_reason
+//	                                  {"<reason code>": n} (bounded; extra codes count as "other"). A dropped
+//	                                  packet never reached the point of asking for a decision
+//	radius.requests.last_request_at, radius.requests.last_allow_at
+//	radius.interface_key              the key that signs requests to the tenant, with the fields of
+//	                                  bridge.response_key
+//
 // The instrumentation is fixed-size (metrics.go): rings allocated once
 // (credential-check latencies, heartbeat round trips), counters and gauges.
 // It holds durations, times, counts and result codes, never a login, DN,
@@ -136,6 +154,7 @@
 //	routes_fail_closed        routes.fail_closed
 //	route_proxy_not_forwarding  route_proxy.enabled and not (route_proxy.enforcing and
 //	                          route_proxy.allowing): the proxy is not serving, or refuses every request
+//	radius_not_serving        radius.enabled and not (radius.listening and radius.serving)
 //	ldap_unreachable          bridge.enabled and bridge.ldap_reachable is false
 //	jwks_unavailable          bridge.enabled and bridge.jwks.last_fetch_ok is false
 //	clock_skew                |control_plane.clock_skew_seconds| > MaxClockSkewSeconds (the bridge's
@@ -186,6 +205,7 @@ const (
 	ReasonJWKSUnavailable         = "jwks_unavailable"
 	ReasonClockSkew               = "clock_skew"
 	ReasonRouteProxyNotForwarding = "route_proxy_not_forwarding"
+	ReasonRadiusNotServing        = "radius_not_serving"
 )
 
 // HeartbeatFailureThreshold is how many consecutive failed heartbeats (one
@@ -219,6 +239,7 @@ type Snapshot struct {
 	Tunnel       Tunnel       `json:"tunnel"`
 	Bridge       Bridge       `json:"bridge"`
 	RouteProxy   RouteProxy   `json:"route_proxy"`
+	Radius       Radius       `json:"radius"`
 }
 
 // Overall is the summary state and the reason codes behind it.
@@ -466,6 +487,8 @@ type Registry struct {
 	// routeProxyList, when not nil, is called (without the lock held) on
 	// every snapshot for the route proxy's view of the allow-list.
 	routeProxyList func() RouteProxyList
+	radius         Radius
+	radiusList     func() (serving bool, confirmedAt time.Time)
 	cursorGauge    func() int
 	loops          map[string]*loopState
 
@@ -503,6 +526,7 @@ func New(cfg Config) *Registry {
 		cp:         ControlPlane{HealthReport: HealthReportUnknown, AgentVersion: AgentVersion{State: AgentVersionUnknown}},
 		routes:     Routes{CountByKind: emptyKinds()},
 		routeProxy: RouteProxy{Requests: RouteProxyRequests{RefusedByReason: map[string]uint64{}}},
+		radius:     newRadius(),
 		tunnel:     Tunnel{State: TunnelStarting},
 		bridge: Bridge{Requests: Requests{DeniedByReason: map[string]uint64{}}, Authentications: Authentications{ByResult: map[string]uint64{}},
 			Lockout: Lockout{Policy: "unknown"}},
@@ -813,6 +837,8 @@ func (r *Registry) Snapshot() Snapshot {
 	gauge, inFlight, throttled := r.cursorGauge, r.inFlightGauge, r.throttledGauge
 	proxyList := r.routeProxyList
 	s.RouteProxy = copyRouteProxy(r.routeProxy)
+	s.Radius = copyRadius(r.radius)
+	radiusList := r.radiusList
 	r.mu.Unlock()
 
 	s.Bridge.Authentications.Latency = Percentiles(lat)
@@ -834,6 +860,14 @@ func (r *Registry) Snapshot() Snapshot {
 			s.RouteProxy.RefusingReason = l.RefusingReason
 		}
 		s.RouteProxy.ListConfirmedAt = copyTime(l.ConfirmedAt)
+	}
+	if radiusList != nil {
+		serving, at := radiusList()
+		s.Radius.Serving = serving
+		if !at.IsZero() {
+			at = at.UTC()
+			s.Radius.ListConfirmedAt = &at
+		}
 	}
 	s.Agent.UptimeSeconds = int64(now.Sub(s.Agent.StartedAt) / time.Second)
 	s.Overall = evaluate(&s, everOK)
@@ -876,6 +910,9 @@ func evaluate(s *Snapshot, heartbeatEverOK bool) Overall {
 	}
 	if rp := s.RouteProxy; rp.Enabled && (!rp.Enforcing || !rp.Allowing) {
 		degraded = append(degraded, ReasonRouteProxyNotForwarding)
+	}
+	if s.Radius.Enabled && (!s.Radius.Listening || !s.Radius.Serving) {
+		degraded = append(degraded, ReasonRadiusNotServing)
 	}
 	if s.Bridge.Enabled {
 		if s.Bridge.LDAPReachable != nil && !*s.Bridge.LDAPReachable {

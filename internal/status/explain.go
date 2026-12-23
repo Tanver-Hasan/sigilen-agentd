@@ -22,6 +22,7 @@ const (
 	HopSigningKeys    = "Signing keys"
 	HopClock          = "This host's clock"
 	HopRouteProxy     = "Route proxy"
+	HopRadius         = "RADIUS interface"
 	HopUnknown        = "Agent"
 )
 
@@ -70,6 +71,11 @@ var explanations = map[string]Explanation{
 		Hop:     HopRouteProxy,
 		Summary: "The local route proxy refuses every request: it is not serving, or the route allow-list is missing, emptied, or not confirmed by Sigilen within its maximum age.",
 		Action:  "Run status to see route_proxy.refusing_reason; check route sync to the control plane (doctor) and that nothing else uses the proxy's port.",
+	},
+	ReasonRadiusNotServing: {
+		Hop:     HopRadius,
+		Summary: "The RADIUS interface answers no device: it is not listening, or the tenant has not confirmed the list of network devices in the last 10 minutes.",
+		Action:  "Run status to see radius.list_error_kind, and doctor with the RADIUS config. Check that network login is on in the Sigilen console and that this host can reach the tenant issuer over HTTPS.",
 	},
 	ReasonJWKSUnavailable: {
 		Hop:     HopSigningKeys,

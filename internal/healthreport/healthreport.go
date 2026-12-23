@@ -44,10 +44,11 @@ func clampInt(v, hi int) int { return int(clamp(int64(v), 0, int64(hi))) }
 // a heartbeat that just succeeded, so it is stale by definition. If it was
 // the only reason, overall is sent as "ok".
 //
-// The route proxy's state (status route_proxy, reason
-// route_proxy_not_forwarding) is not sent either: the control plane's schema
-// has no field for it yet, and a new field needs a control-plane change
-// first. When it does, add health.routes.enforcing here and in the contract
+// The route proxy's and the RADIUS interface's state (status route_proxy and
+// radius, reasons route_proxy_not_forwarding and radius_not_serving) are not
+// sent either: the control plane's schema
+// has no field for them yet, and a new field needs a control-plane change
+// first. When it does for the route proxy, add health.routes.enforcing here and in the contract
 // test together.
 func Build(s status.Snapshot) *heartbeat.Health {
 	h := &heartbeat.Health{}
@@ -101,14 +102,14 @@ func Build(s status.Snapshot) *heartbeat.Health {
 	return h
 }
 
-// overall drops heartbeat_failing, route_proxy_not_forwarding (not in the
-// control plane's schema yet; see Build) and any code outside the contract's
+// overall drops heartbeat_failing, route_proxy_not_forwarding and
+// radius_not_serving (not in the control plane's schema yet; see Build) and any code outside the contract's
 // pattern, caps the list at MaxReasons, and makes the state "ok" when no
 // reason is left.
 func overall(o status.Overall) (string, []string) {
 	var reasons []string
 	for _, r := range o.Reasons {
-		if r == status.ReasonHeartbeatFailing || r == status.ReasonRouteProxyNotForwarding || !reasonPattern.MatchString(r) {
+		if r == status.ReasonHeartbeatFailing || r == status.ReasonRouteProxyNotForwarding || r == status.ReasonRadiusNotServing || !reasonPattern.MatchString(r) {
 			continue
 		}
 		if len(reasons) == MaxReasons {
