@@ -220,7 +220,8 @@ func decodeBind(body []byte) (*Bind, error) {
 		return nil, err
 	}
 	tag, credentials, err := r.Next()
-	if err != nil || tag&0xc0 != 0x80 || !r.Empty() {
+	// simple [0] is a primitive value and sasl [3] a constructed one.
+	if err != nil || tag&0xc0 != 0x80 || tag == 0xa0 || tag == 0x83 || !r.Empty() {
 		return nil, ErrMalformed
 	}
 	if tag == 0x80 {

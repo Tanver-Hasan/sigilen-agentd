@@ -553,6 +553,17 @@ func TestCodecImports(t *testing.T) {
 	}
 }
 
+func TestBindMethodEncoding(t *testing.T) {
+	for tag, ok := range map[ber.Tag]bool{0x80: true, 0xa0: false, 0xa3: true, 0x83: false, 0xa1: true, 0x04: false} {
+		bind := ber.Append(ber.AppendInt(nil, ber.Integer, 3), ber.OctetString, nil)
+		bind = ber.Append(nil, 0x60, ber.Append(bind, tag, ber.AppendString(nil, ber.OctetString, "x")))
+		m, err := read(ber.Append(nil, ber.Sequence, append(ber.AppendInt(nil, ber.Integer, 1), bind...)))
+		if (err == nil) != ok || ok && m.Bind.Simple != (tag == 0x80) {
+			t.Errorf("method %#x: %v", tag, err)
+		}
+	}
+}
+
 func TestDepthLimit(t *testing.T) {
 	for depth, ok := range map[int]bool{MaxDepth: true, MaxDepth + 1: false} {
 		inner := ber.AppendString(nil, ber.OctetString, "")
