@@ -138,6 +138,7 @@ type session struct {
 	keys  keystore.Store
 	dev   *client.Device
 	store *offline.Store
+	log   *offline.Log
 }
 
 func (a *app) open(explicit string) (*session, error) {
@@ -162,7 +163,8 @@ func (a *app) open(explicit string) (*session, error) {
 		return nil, err
 	}
 	return &session{path: path, st: st, keys: keys, dev: c.Device(st.DeviceID, key),
-		store: offline.NewStore(filepath.Dir(path), st.Issuer, st.DeviceID)}, nil
+		store: offline.NewStore(filepath.Dir(path), st.Issuer, st.DeviceID),
+		log:   offline.NewLog(filepath.Dir(path), st.Issuer, st.DeviceID)}, nil
 }
 
 // openKey opens a key and checks that it is the one the tenant knows.
@@ -307,7 +309,11 @@ func (a *app) heartbeat(args []string) error {
 	}
 	ctx, cancel := commandContext()
 	defer cancel()
-	res, err := s.dev.Heartbeat(ctx, version, posture.Read())
+	var res *client.HeartbeatResult
+	err = s.background(a.now, func() (err error) {
+		res, err = s.dev.Heartbeat(ctx, version, posture.Read())
+		return err
+	})
 	if errors.Is(err, client.ErrDeviceBlocked) {
 		// The tenant may refuse a blocked computer instead of naming its state.
 		return errors.Join(s.blocked(err), s.saveHeartbeat(client.StateBlocked, 0, a.now()))
@@ -355,14 +361,18 @@ func (a *app) policyShow(args []string) error {
 	}
 	ctx, cancel := commandContext()
 	defer cancel()
-	p, err := s.store.Refresh(ctx, s.dev, a.now())
+	var p *offline.Policy
+	err = s.background(a.now, func() (err error) {
+		p, err = s.store.Refresh(ctx, s.dev, a.now())
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	a.rows([][2]string{
 		{"signature", "verified with tenant key " + p.KeyID},
 		{"issued", p.IssuedAt.Format(time.RFC3339)}, {"expires", p.ExpiresAt.Format(time.RFC3339)},
-		{"offline logins", fmt.Sprintf("at most %d on this computer", p.MaxOfflineLogins)},
+		{"offline logins", fmt.Sprintf("at most %d with each person's key between online logins", p.MaxOfflineLogins)},
 		{"people", fmt.Sprintf("%d", len(p.Users))},
 	})
 	for _, u := range p.Users {
@@ -396,6 +406,12 @@ func (a *app) userAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	ctx, cancel := commandContext()
+	defer cancel()
+	nonce, err := s.dev.Nonce(ctx)
+	if err != nil {
+		return s.blocked(err)
+	}
 	label, err := newLabel("user")
 	if err != nil {
 		return err
@@ -404,9 +420,7 @@ func (a *app) userAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := commandContext()
-	defer cancel()
-	res, err := s.dev.AddUserKey(ctx, *login, key.PublicJWK(), string(s.keys.Binding()), pass)
+	res, err := s.dev.AddUserKey(ctx, key, *login, nonce, string(s.keys.Binding()), pass)
 	if err != nil {
 		_ = s.keys.Delete(label)
 		return s.blocked(err)
@@ -446,17 +460,23 @@ func (a *app) login(args []string) error {
 	if u == nil {
 		return usageError("this user key is not on this computer (see " + program + " status)")
 	}
+	if s.st.DeviceState != "" && s.st.DeviceState != client.StateActive {
+		return fmt.Errorf("%w; every login is refused until a heartbeat says that it is active again", client.ErrDeviceBlocked)
+	}
 	key, err := openKey(s.keys, u.KeyLabel, u.KeyID)
 	if err != nil {
 		return fmt.Errorf("user key: %w", err)
 	}
 	ctx, cancel := commandContext()
 	defer cancel()
+	var res *client.LoginResult
 	nonce, err := s.dev.Nonce(ctx)
-	if err != nil {
-		return s.blocked(err)
+	if err == nil {
+		res, err = s.dev.Login(ctx, key, u.UserKeyID, nonce, event)
 	}
-	res, err := s.dev.Login(ctx, key, u.UserKeyID, nonce, event)
+	if client.Offline(err) {
+		return a.offlineLogin(s, u.UserKeyID, key, event)
+	}
 	if err != nil {
 		return s.blocked(err)
 	}
@@ -483,6 +503,10 @@ func (a *app) login(args []string) error {
 			a.log.Warn("offline policy not stored", "event", "desktop_offline_policy_refused", "reason", reason)
 			fmt.Fprintf(a.errOut, "%s: the offline policy that came with the answer was not kept\n", program)
 		}
+	}
+	if err := s.store.OnlineLogin(u.UserKeyID); err != nil {
+		a.log.Warn("offline count not reset", "event", "desktop_offline_count_not_reset")
+		fmt.Fprintf(a.errOut, "%s: the count of offline logins could not be reset\n", program)
 	}
 	return nil
 }

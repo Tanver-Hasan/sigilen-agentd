@@ -1,5 +1,5 @@
 // Package proof builds the signed objects a computer sends to its Sigilen
-// tenant for computer login (wire format v1). All are compact JWS signed
+// tenant for computer login (wire format v1.1). All are compact JWS signed
 // with ES256 by go-jose; the header holds alg, kid (the signing key's RFC
 // 7638 thumbprint) and typ.
 //
@@ -12,14 +12,16 @@
 //	                                        attestation {format, statement}
 //	sigilen-user-login+jwt      user key    iss (user key id), aud (issuer), device_id, nonce,
 //	                                        event, iat, exp
-//	sigilen-user-offline+jwt    user key    device_id, seq, event, at
+//	sigilen-user-key+jwt        user key    aud (issuer), device_id, login, nonce, iat, exp
+//	sigilen-user-offline+jwt    user key    aud (issuer), device_id, seq, event, at
 //
 // body_sha256 is lowercase hex SHA-256 of the exact body (of the empty
 // string without one). iat, exp and at are whole seconds since the epoch.
 // A lifetime is at most MaxLifetime. seq starts at 1 for each device.
 //
 // testdata/vectors.json holds a worked example of each (fixed public test
-// keys, time and jti) and of a tenant-signed offline policy.
+// keys, time and jti) and of a tenant-signed offline policy, and for each
+// some that a verifier must refuse, with the reason.
 package proof
 
 import (
@@ -43,6 +45,7 @@ const (
 	TypeDevice        = "sigilen-device+jwt"
 	TypeEnrollment    = "sigilen-device-enroll+jwt"
 	TypeUserLogin     = "sigilen-user-login+jwt"
+	TypeUserKey       = "sigilen-user-key+jwt"
 	TypeUserOffline   = "sigilen-user-offline+jwt"
 	TypeOfflinePolicy = "sigilen-offline-policy+jwt" // signed by the tenant
 )
@@ -58,7 +61,7 @@ const (
 	// MaxBodyBytes is the largest request body a tenant accepts.
 	MaxBodyBytes = 64 << 10
 	// MaxOfflineEntries is the most entries one offline log upload holds.
-	MaxOfflineEntries = 200
+	MaxOfflineEntries = 100
 	jtiBytes          = 16
 )
 
@@ -219,7 +222,27 @@ func (b Builder) UserLogin(key crypto.Signer, issuer, userKeyID, deviceID, nonce
 		Nonce: nonce, Event: event, Iat: iat, Exp: exp})
 }
 
+type userKeyClaims struct {
+	Aud      string `json:"aud"`
+	DeviceID string `json:"device_id"`
+	Login    string `json:"login"`
+	Nonce    string `json:"nonce"`
+	Iat      int64  `json:"iat"`
+	Exp      int64  `json:"exp"`
+}
+
+// UserKey returns the proof that this computer holds a person's new key,
+// signed by that key over the tenant's nonce.
+func (b Builder) UserKey(key crypto.Signer, issuer, deviceID, login, nonce string) (string, error) {
+	if issuer == "" || deviceID == "" || login == "" || nonce == "" {
+		return "", errIncomplete
+	}
+	iat, exp := b.times(MaxLifetime)
+	return sign(key, TypeUserKey, userKeyClaims{Aud: issuer, DeviceID: deviceID, Login: login, Nonce: nonce, Iat: iat, Exp: exp})
+}
+
 type offlineClaims struct {
+	Aud      string `json:"aud"`
 	DeviceID string `json:"device_id"`
 	Seq      int64  `json:"seq"`
 	Event    Event  `json:"event"`
@@ -227,14 +250,14 @@ type offlineClaims struct {
 }
 
 // UserOffline returns a person's assertion for one offline log entry.
-func UserOffline(key crypto.Signer, deviceID string, seq int64, event Event, at time.Time) (string, error) {
-	if deviceID == "" || seq < 1 || at.Unix() <= 0 {
+func UserOffline(key crypto.Signer, issuer, deviceID string, seq int64, event Event, at time.Time) (string, error) {
+	if issuer == "" || deviceID == "" || seq < 1 || at.Unix() <= 0 {
 		return "", errIncomplete
 	}
 	if !event.Valid() {
 		return "", errEvent
 	}
-	return sign(key, TypeUserOffline, offlineClaims{DeviceID: deviceID, Seq: seq, Event: event, At: at.Unix()})
+	return sign(key, TypeUserOffline, offlineClaims{Aud: issuer, DeviceID: deviceID, Seq: seq, Event: event, At: at.Unix()})
 }
 
 var (

@@ -29,10 +29,12 @@ var (
 // starting at 1. Numbers are never reused, also after an upload, so the
 // tenant sees a gap when an entry is missing. Entries leave the log only
 // when the tenant accepted them (Accepted).
-type Log struct{ dir, deviceID string }
+type Log struct{ dir, issuer, deviceID string }
 
 // NewLog returns the log of one enrolled computer.
-func NewLog(dir, deviceID string) *Log { return &Log{dir: dir, deviceID: deviceID} }
+func NewLog(dir, issuer, deviceID string) *Log {
+	return &Log{dir: dir, issuer: issuer, deviceID: deviceID}
+}
 
 type logRecord struct {
 	Version  int                   `json:"version"`
@@ -91,7 +93,7 @@ func (l *Log) Append(userKey crypto.Signer, userKeyID string, event proof.Event,
 			return ErrLogFull
 		}
 		seq = r.NextSeq
-		jws, err := proof.UserOffline(userKey, l.deviceID, seq, event, at)
+		jws, err := proof.UserOffline(userKey, l.issuer, l.deviceID, seq, event, at)
 		if err != nil {
 			return err
 		}

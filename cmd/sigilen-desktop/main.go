@@ -66,10 +66,12 @@ Usage:
   sigilen-desktop policy show [--state <path>]
   sigilen-desktop user add    --login <login> --pass-file <path|-> [--state <path>]
   sigilen-desktop login       --user-key <id> --event login|unlock|elevation|remote|ssh [--state <path>]
+  sigilen-desktop offline-log upload [--state <path>]
   sigilen-desktop version
 
 It does not change how you log in to this computer: login is a test command
-that prints the tenant's decision.`
+that prints the tenant's decision, or the stored offline policy's when the
+tenant cannot answer.`
 
 func (a *app) run(args []string) int {
 	level := slog.LevelWarn
@@ -102,8 +104,8 @@ func (a *app) dispatch(args []string) error {
 	}
 	name, rest := args[0], args[1:]
 	switch name {
-	case "policy", "user":
-		sub := map[string]string{"policy": "show", "user": "add"}[name]
+	case "policy", "user", "offline-log":
+		sub := map[string]string{"policy": "show", "user": "add", "offline-log": "upload"}[name]
 		if len(rest) == 0 || rest[0] != sub {
 			return usageError("usage: " + program + " " + name + " " + sub + " [flags]")
 		}
@@ -122,6 +124,8 @@ func (a *app) dispatch(args []string) error {
 		return a.userAdd(rest)
 	case "login":
 		return a.login(rest)
+	case "offline-log upload":
+		return a.offlineLogUpload(rest)
 	case "version", "--version", "-v":
 		fmt.Fprintln(a.out, program, version)
 		return nil

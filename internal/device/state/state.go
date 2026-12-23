@@ -49,6 +49,15 @@ type State struct {
 	DeviceState     client.DeviceState `json:"device_state,omitempty"`
 	LastHeartbeatAt *time.Time         `json:"last_heartbeat_at,omitempty"`
 	Users           []User             `json:"users,omitempty"`
+	// Backoff is set while the tenant asks this computer to wait (429, 503).
+	Backoff *Backoff `json:"backoff,omitempty"`
+}
+
+// Backoff says when background calls may start again.
+type Backoff struct {
+	// Failures counts the 429 and 503 answers in a row.
+	Failures int       `json:"failures"`
+	Until    time.Time `json:"until"`
 }
 
 // User is a person's key on this computer. The login is not kept.
@@ -72,6 +81,9 @@ func (s *State) User(userKeyID string) *User {
 func (s *State) valid() bool {
 	if s.Version != 1 || client.CheckIssuer(s.Issuer) != nil || s.DeviceID == "" || s.Binding == "" ||
 		s.DeviceKeyLabel == "" || s.DeviceKeyID == "" || s.HeartbeatSeconds <= 0 {
+		return false
+	}
+	if s.Backoff != nil && (s.Backoff.Failures < 1 || s.Backoff.Until.IsZero()) {
 		return false
 	}
 	for _, u := range s.Users {

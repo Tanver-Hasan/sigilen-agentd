@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/client"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/devicetest"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/proof"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/proof/prooftest"
 )
 
 func newKey(t *testing.T) *ecdsa.PrivateKey {
@@ -69,16 +71,26 @@ func TestEveryRoute(t *testing.T) {
 		t.Fatalf("%+v %v %v", en, err, ten.Failures())
 	}
 	d := c.Device(en.DeviceID, devKey)
-	uk, err := d.AddUserKey(ctx, devicetest.Login, jose.JSONWebKey{Key: &userKey.PublicKey}, "software", devicetest.Pass)
-	if err != nil {
-		t.Fatal(err, ten.Failures())
-	}
 	nonce, err := d.Nonce(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
+	uk, err := d.AddUserKey(ctx, userKey, devicetest.Login, nonce, "software", devicetest.Pass)
+	if err != nil {
+		t.Fatal(err, ten.Failures())
+	}
+	// The registration used the nonce up, for a login as well.
+	if _, err := d.AddUserKey(ctx, userKey, devicetest.Login, nonce, "software", devicetest.Pass); !errors.Is(err, client.ErrBootstrapRefused) {
+		t.Fatalf("replayed nonce in user-keys = %v", err)
+	}
+	if _, err := d.Login(ctx, userKey, uk.UserKeyID, nonce, proof.EventSSH); !errors.Is(err, client.ErrLoginRefused) {
+		t.Fatalf("nonce of a registration in a login = %v", err)
+	}
+	if nonce, err = d.Nonce(ctx); err != nil {
+		t.Fatal(err)
+	}
 	res, err := d.Login(ctx, userKey, uk.UserKeyID, nonce, proof.EventSSH)
-	if err != nil || res.Decision != client.Allow || !res.Rights.Administrator || res.User.ID != devicetest.UserID || res.OfflinePolicy == "" {
+	if err != nil || res.Decision != client.Allow || res.Rights.Administrator || len(res.Rights.Groups) != 1 || res.User.ID != devicetest.UserID || res.OfflinePolicy == "" {
 		t.Fatalf("%+v %v %v", res, err, ten.Failures())
 	}
 	// The same nonce, in a fresh request with a fresh assertion.
@@ -101,7 +113,7 @@ func TestEveryRoute(t *testing.T) {
 		t.Fatal(got)
 	}
 	at := time.Now()
-	jws, err := proof.UserOffline(userKey, en.DeviceID, 1, proof.EventLogin, at)
+	jws, err := proof.UserOffline(userKey, ten.Issuer, en.DeviceID, 1, proof.EventLogin, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +185,8 @@ func TestErrorsAreFixedAndQuoteNothing(t *testing.T) {
 		{404, marker, client.ErrNotEnabled},
 		{429, marker, client.ErrRateLimited},
 		{500, marker, client.ErrServer},
+		{502, marker, client.ErrServer},
+		{503, marker, client.ErrUnavailable},
 		{302, marker, client.ErrUnexpected},
 		{204, "", client.ErrUnexpected},
 		{200, marker, client.ErrUnexpected},
@@ -240,16 +254,18 @@ func TestOtherInvalidAnswers(t *testing.T) {
 	if _, err := d.UploadOfflineLog(ctx, make([]client.OfflineEntry, 1)); !errors.Is(err, client.ErrUnexpected) {
 		t.Errorf("accepted: %v", err)
 	}
-	if _, err := d.UploadOfflineLog(ctx, make([]client.OfflineEntry, 201)); !errors.Is(err, client.ErrTooLarge) {
-		t.Errorf("201 entries: %v", err)
+	if _, err := d.UploadOfflineLog(ctx, make([]client.OfflineEntry, 101)); !errors.Is(err, client.ErrTooLarge) {
+		t.Errorf("101 entries: %v", err)
 	}
 	d, _ = answer(t, 201, `{"user_key_id":"a\u001b[31m","user_id":"u"}`)
 	k := newKey(t)
-	if _, err := d.AddUserKey(ctx, "l", jose.JSONWebKey{Key: &k.PublicKey}, "software", "p"); !errors.Is(err, client.ErrUnexpected) {
+	if _, err := d.AddUserKey(ctx, k, "l", "n", "software", "p"); !errors.Is(err, client.ErrUnexpected) {
 		t.Errorf("control characters in an id: %v", err)
 	}
-	if _, err := d.AddUserKey(ctx, "l", jose.JSONWebKey{Key: k}, "software", "p"); err == nil || errors.Is(err, client.ErrUnexpected) {
-		t.Errorf("a private key was sent: %v", err)
+	for name, in := range map[string][3]string{"login": {"", "n", "p"}, "nonce": {"l", "", "p"}, "pass": {"l", "n", ""}} {
+		if _, err := d.AddUserKey(ctx, k, in[0], in[1], "software", in[2]); err == nil || errors.Is(err, client.ErrUnexpected) {
+			t.Errorf("sent without %s: %v", name, err)
+		}
 	}
 
 	// An enrollment must be for this issuer and binding.
@@ -292,7 +308,152 @@ func TestNetworkAndSizeErrors(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	k := newKey(t)
-	if _, err := d.AddUserKey(context.Background(), strings.Repeat("x", 64<<10), jose.JSONWebKey{Key: &k.PublicKey}, "software", "p"); !errors.Is(err, client.ErrTooLarge) {
+	if _, err := d.AddUserKey(context.Background(), k, strings.Repeat("x", 64<<10), "n", "software", "p"); !errors.Is(err, client.ErrTooLarge) {
 		t.Fatalf("large body = %v", err)
+	}
+}
+
+func TestOfflineMeansNoAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		offline bool
+	}{{429, true}, {503, true}, {400, false}, {401, false}, {403, false}, {404, false}, {500, false}, {502, false}, {200, false}} {
+		d, _ := answer(t, tc.status, `{"error":"x"}`)
+		if _, err := d.Nonce(context.Background()); err == nil || client.Offline(err) != tc.offline {
+			t.Errorf("%d: %v, offline %v", tc.status, err, client.Offline(err))
+		}
+	}
+	if !client.Offline(&client.NetworkError{Kind: "timeout"}) || client.Offline(nil) || client.Offline(client.ErrLoginRefused) {
+		t.Error("wrong answer without a status")
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	ten := devicetest.New(t)
+	d := newClient(t, ten.Issuer, client.Options{}).Device("dev_1", newKey(t))
+	for header, want := range map[string][2]time.Duration{
+		"":       {0, 0},
+		"120":    {2 * time.Minute, 2 * time.Minute},
+		"-5":     {0, 0},
+		"soon":   {0, 0},
+		"999999": {24 * time.Hour, 24 * time.Hour},
+		time.Now().Add(10 * time.Minute).UTC().Format(http.TimeFormat): {9 * time.Minute, 10 * time.Minute},
+		time.Now().Add(-time.Hour).UTC().Format(http.TimeFormat):       {0, 0},
+	} {
+		for _, status := range []int{429, 503} {
+			ten.Set(func(b *devicetest.Behavior) { b.Status, b.RetryAfter = status, header })
+			_, err := d.Nonce(context.Background())
+			var ue *client.UnavailableError
+			if !errors.As(err, &ue) || ue.RetryAfter < want[0] || ue.RetryAfter > want[1] {
+				t.Errorf("%d with %q: %v %+v", status, header, err, ue)
+			}
+		}
+	}
+}
+
+// The tenant of these tests must refuse what 1.0 sent, or the tests of the
+// client's flow prove nothing.
+func TestTenantRefusesOlderShapes(t *testing.T) {
+	ctx := context.Background()
+	ten := devicetest.New(t)
+	devKey, userKey, otherKey := newKey(t), newKey(t), newKey(t)
+	c := newClient(t, ten.Issuer, client.Options{})
+	en, err := c.Enroll(ctx, devKey, enrollment(devicetest.Code))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := c.Device(en.DeviceID, devKey)
+	nonce := func() string {
+		t.Helper()
+		n, err := d.Nonce(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	post := func(path string, in any) int {
+		t.Helper()
+		body, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jws, err := proof.Builder{}.Device(devKey, ten.Issuer, en.DeviceID, "POST", path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("POST", ten.Issuer+path, bytes.NewReader(body))
+		req.Header.Set("Authorization", proof.Scheme+" "+jws)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	possession := func(b proof.Builder, k *ecdsa.PrivateKey, issuer, device, login, n string) string {
+		t.Helper()
+		jws, err := b.UserKey(k, issuer, device, login, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jws
+	}
+	userKeys := func(jws string) map[string]any {
+		in := map[string]any{"login": devicetest.Login, "user_jwk": jose.JSONWebKey{Key: &userKey.PublicKey}, "binding": "software",
+			"bootstrap": map[string]string{"type": "access_pass", "code": devicetest.Pass}}
+		if jws != "" {
+			in["possession"] = jws
+		}
+		return in
+	}
+	old := proof.Builder{Now: func() time.Time { return time.Now().Add(-151 * time.Second) }}
+	login, err := proof.Builder{}.UserLogin(userKey, ten.Issuer, "uk", en.DeviceID, nonce(), proof.EventLogin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, jws := range map[string]string{
+		"missing (1.0)": "",
+		"wrong key":     possession(proof.Builder{}, otherKey, ten.Issuer, en.DeviceID, devicetest.Login, nonce()),
+		"wrong aud":     possession(proof.Builder{}, userKey, "https://other.example", en.DeviceID, devicetest.Login, nonce()),
+		"wrong device":  possession(proof.Builder{}, userKey, ten.Issuer, "dev_other", devicetest.Login, nonce()),
+		"wrong login":   possession(proof.Builder{}, userKey, ten.Issuer, en.DeviceID, "other@tenant.example", nonce()),
+		"unknown nonce": possession(proof.Builder{}, userKey, ten.Issuer, en.DeviceID, devicetest.Login, "made-up"),
+		"expired":       possession(old, userKey, ten.Issuer, en.DeviceID, devicetest.Login, nonce()),
+		"wrong typ":     login,
+	} {
+		if got := post(client.PathUserKeys, userKeys(jws)); got != 403 {
+			t.Errorf("possession %s: %d", name, got)
+		}
+	}
+	if got := post(client.PathUserKeys, userKeys(possession(proof.Builder{}, userKey, ten.Issuer, en.DeviceID, devicetest.Login, nonce()))); got != 201 {
+		t.Fatalf("good possession: %d %v", got, ten.Failures())
+	}
+
+	entries := func(issuer string, n int) map[string]any {
+		var out []client.OfflineEntry
+		for i := range n {
+			seq := int64(i + 1)
+			jws, err := proof.UserOffline(userKey, issuer, en.DeviceID, seq, proof.EventLogin, time.Unix(1, 0))
+			if issuer == "" {
+				jws, err = prooftest.Sign(userKey, "", proof.TypeUserOffline, map[string]any{"device_id": en.DeviceID, "seq": seq, "event": "login", "at": 1}), nil
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, client.OfflineEntry{Seq: seq, UserKeyID: "uk_2", Event: proof.EventLogin, At: 1, Assertion: jws})
+		}
+		return map[string]any{"entries": out}
+	}
+	for name, tc := range map[string]struct {
+		issuer string
+		n      int
+	}{"without aud (1.0)": {"", 1}, "wrong aud": {"https://other.example", 1}, "101 entries (1.0)": {ten.Issuer, 101}} {
+		if got := post(client.PathOfflineLog, entries(tc.issuer, tc.n)); got != 400 {
+			t.Errorf("offline log %s: %d", name, got)
+		}
+	}
+	if got := post(client.PathOfflineLog, entries(ten.Issuer, 100)); got != 200 {
+		t.Errorf("100 entries: %d %v", got, ten.Failures())
 	}
 }

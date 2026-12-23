@@ -70,14 +70,20 @@ func KID(key crypto.PublicKey) string {
 	return base64.RawURLEncoding.EncodeToString(tp)
 }
 
-// SignPolicy signs claims as a tenant signs its offline policy. typ and alg
-// "" mean the right ones; kid "" is the key's thumbprint.
+// SignPolicy signs claims as a tenant signs its offline policy. typ "" means
+// the right one; kid "" is the key's thumbprint.
 func SignPolicy(key crypto.Signer, kid, typ string, claims any) string {
-	if kid == "" {
-		kid = KID(key.Public())
-	}
 	if typ == "" {
 		typ = proof.TypeOfflinePolicy
+	}
+	return Sign(key, kid, typ, claims)
+}
+
+// Sign signs any claims with any kid and typ, also wrong ones. kid "" is the
+// key's thumbprint.
+func Sign(key crypto.Signer, kid, typ string, claims any) string {
+	if kid == "" {
+		kid = KID(key.Public())
 	}
 	s, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: cryptosigner.Opaque(key)},
 		(&jose.SignerOptions{}).WithType(jose.ContentType(typ)).WithHeader("kid", kid))
@@ -148,8 +154,19 @@ type LoginClaims struct {
 	Exp      int64       `json:"exp"`
 }
 
+// UserKeyClaims are the claims of a proof of possession of a new user key.
+type UserKeyClaims struct {
+	Aud      string `json:"aud"`
+	DeviceID string `json:"device_id"`
+	Login    string `json:"login"`
+	Nonce    string `json:"nonce"`
+	Iat      int64  `json:"iat"`
+	Exp      int64  `json:"exp"`
+}
+
 // OfflineClaims are the claims of an offline log assertion.
 type OfflineClaims struct {
+	Aud      string      `json:"aud"`
 	DeviceID string      `json:"device_id"`
 	Seq      int64       `json:"seq"`
 	Event    proof.Event `json:"event"`
@@ -219,17 +236,37 @@ func (v *Verifier) UserLogin(token string, key *ecdsa.PublicKey) (*LoginClaims, 
 	if err := verify(token, proof.TypeUserLogin, key, &c); err != nil {
 		return nil, err
 	}
-	if c.Aud != v.Issuer || !c.Event.Valid() {
-		return nil, errors.New("wrong aud or event")
+	if c.Aud != v.Issuer {
+		return nil, errors.New("wrong aud")
+	}
+	if !c.Event.Valid() {
+		return nil, errors.New("invalid claims")
 	}
 	return &c, v.times(c.Iat, c.Exp)
 }
 
-// UserOffline checks an offline log assertion.
-func UserOffline(token string, key *ecdsa.PublicKey) (*OfflineClaims, error) {
+// UserKey checks the proof of possession of a new user key. The caller
+// compares device id, login and nonce with the request.
+func (v *Verifier) UserKey(token string, key *ecdsa.PublicKey) (*UserKeyClaims, error) {
+	var c UserKeyClaims
+	if err := verify(token, proof.TypeUserKey, key, &c); err != nil {
+		return nil, err
+	}
+	if c.Aud != v.Issuer {
+		return nil, errors.New("wrong aud")
+	}
+	return &c, v.times(c.Iat, c.Exp)
+}
+
+// UserOffline checks an offline log assertion. It has no lifetime: it may be
+// uploaded long after it was signed.
+func (v *Verifier) UserOffline(token string, key *ecdsa.PublicKey) (*OfflineClaims, error) {
 	var c OfflineClaims
 	if err := verify(token, proof.TypeUserOffline, key, &c); err != nil {
 		return nil, err
+	}
+	if c.Aud != v.Issuer {
+		return nil, errors.New("wrong aud")
 	}
 	if !c.Event.Valid() || c.Seq < 1 || c.At <= 0 {
 		return nil, errors.New("invalid claims")

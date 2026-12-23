@@ -1,7 +1,9 @@
 // Package devicetest is an in-process tenant for tests of the computer login
-// client. It implements wire format v1 strictly: it verifies every proof
+// client. It implements wire format v1.1 strictly: it verifies every proof
 // with prooftest, refuses unknown request members and query strings, spends
-// each nonce once, and signs offline policies with its own key, published at
+// each nonce once, refuses what only 1.0 allowed (a user key without proof of
+// possession, an offline assertion without aud, more than 100 entries in one
+// upload), and signs offline policies with its own key, published at
 // /.well-known/jwks.json. Nothing in a released program imports it.
 package devicetest
 
@@ -16,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +29,13 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/offline"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/proof"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/device/proof/prooftest"
+)
+
+// Limits of the wire format, written out here so that a changed constant in
+// the client does not change what the tenant accepts.
+const (
+	maxBody    = 65536
+	maxEntries = 100
 )
 
 // Test credentials.
@@ -53,10 +63,20 @@ type Behavior struct {
 	Decision    client.Decision
 	SignOut     []string
 	Revoke      []string
-	PolicyMax   int
-	PolicyTTL   time.Duration
+	// AcceptOnly, when set, is the most entries of an offline log upload
+	// that are accepted.
+	AcceptOnly int
+	PolicyMax  int
+	PolicyTTL  time.Duration
 	// EditPolicy changes the signed policy before it is sent.
 	EditPolicy func(string) string
+	// Down drops every connection without an answer.
+	Down bool
+	// Status, when set, is a 429 or 503 answer to every request whose path
+	// starts with StatusPath, with RetryAfter as its Retry-After.
+	Status     int
+	StatusPath string
+	RetryAfter string
 	// FixedNonce, when set, is handed out every time but works once.
 	FixedNonce string
 }
@@ -158,7 +178,21 @@ type refusal struct {
 func (f *Tenant) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	body, _ := io.ReadAll(io.LimitReader(r.Body, proof.MaxBodyBytes+1))
+	if f.b.Down {
+		f.requests = append(f.requests, fmt.Sprintf("%s %s 0", r.Method, r.URL.Path))
+		panic(http.ErrAbortHandler)
+	}
+	if f.b.Status != 0 && strings.HasPrefix(r.URL.Path, f.b.StatusPath) {
+		f.requests = append(f.requests, fmt.Sprintf("%s %s %d", r.Method, r.URL.Path, f.b.Status))
+		if f.b.RetryAfter != "" {
+			w.Header().Set("Retry-After", f.b.RetryAfter)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(f.b.Status)
+		_, _ = io.WriteString(w, map[int]string{429: `{"error":"rate_limited"}`, 503: `{"error":"temporarily_unavailable"}`}[f.b.Status])
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
 	status, out, ref := f.route(r, body)
 	if ref != nil {
 		status, out = ref.status, map[string]string{"error": ref.key}
@@ -184,7 +218,7 @@ func (f *Tenant) route(r *http.Request, body []byte) (int, any, *refusal) {
 	if f.b.Off {
 		return 0, nil, &refusal{404, "not_found", "off"}
 	}
-	if len(body) > proof.MaxBodyBytes || r.URL.RawQuery != "" || r.URL.ForceQuery {
+	if len(body) > maxBody || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return 0, nil, invalid("body too large or query string")
 	}
 	if len(body) > 0 && r.Header.Get("Content-Type") != "application/json" {
@@ -229,8 +263,19 @@ func (f *Tenant) route(r *http.Request, body []byte) (int, any, *refusal) {
 		if err := strict(body, &in); err != nil || in.ClientVersion == "" || len(in.Posture) != 4 {
 			return 0, nil, invalid("heartbeat body")
 		}
-		f.posture, _ = json.Marshal(in.Posture)
-		return 200, map[string]any{"state": f.b.DeviceState, "sign_out": append([]string{}, f.b.SignOut...), "heartbeat_seconds": 900}, nil
+		signOut := append([]string{}, f.b.SignOut...)
+		if f.b.DeviceState == client.StateActive {
+			f.posture, _ = json.Marshal(in.Posture)
+		} else {
+			signOut = signOut[:0]
+			for id, u := range f.users {
+				if u.device == c.Iss {
+					signOut = append(signOut, id)
+				}
+			}
+			slices.Sort(signOut)
+		}
+		return 200, map[string]any{"state": f.b.DeviceState, "sign_out": signOut, "heartbeat_seconds": 900}, nil
 	case "POST" + client.PathOfflineLog:
 		return f.offlineLog(c.Iss, body)
 	}
@@ -261,10 +306,11 @@ func (f *Tenant) enroll(body []byte) (int, any, *refusal) {
 
 func (f *Tenant) userKeys(device string, body []byte) (int, any, *refusal) {
 	var in struct {
-		Login     string          `json:"login"`
-		UserJWK   json.RawMessage `json:"user_jwk"`
-		Binding   string          `json:"binding"`
-		Bootstrap struct {
+		Login      string          `json:"login"`
+		UserJWK    json.RawMessage `json:"user_jwk"`
+		Binding    string          `json:"binding"`
+		Possession string          `json:"possession"`
+		Bootstrap  struct {
 			Type string `json:"type"`
 			Code string `json:"code"`
 		} `json:"bootstrap"`
@@ -276,16 +322,38 @@ func (f *Tenant) userKeys(device string, body []byte) (int, any, *refusal) {
 	if err != nil {
 		return 0, nil, invalid(err.Error())
 	}
+	f.secrets = append(f.secrets, in.Possession)
+	// Before the bootstrap is looked at: a bad proof never costs a pass.
+	no := func(why string) (int, any, *refusal) { return 0, nil, &refusal{403, "bootstrap_refused", why} }
+	c, err := f.verifier.UserKey(in.Possession, key)
+	if err != nil {
+		return no("possession: " + err.Error())
+	}
+	if c.DeviceID != device || c.Login != in.Login {
+		return no("possession: for another request")
+	}
+	if !f.spend(device, c.Nonce) {
+		return no("possession: nonce unknown or used")
+	}
 	if in.Bootstrap.Type != "access_pass" {
 		return 0, nil, &refusal{400, "unsupported_bootstrap", "bootstrap type"}
 	}
 	if in.Login != Login || in.Bootstrap.Code != Pass {
-		return 0, nil, &refusal{403, "bootstrap_refused", "login or access pass"}
+		return no("login or access pass")
 	}
 	f.n++
 	id := fmt.Sprintf("uk_%d", f.n)
 	f.users[id] = user{device: device, key: key}
 	return 201, map[string]string{"user_key_id": id, "user_id": UserID}, nil
+}
+
+// spend uses up a nonce. It is good once, for the device that asked for it.
+func (f *Tenant) spend(device, nonce string) bool {
+	if nonce == "" || f.nonces[nonce] != device || f.spent[nonce] {
+		return false
+	}
+	f.spent[nonce] = true
+	return true
 }
 
 func (f *Tenant) login(device string, body []byte) (int, any, *refusal) {
@@ -301,10 +369,9 @@ func (f *Tenant) login(device string, body []byte) (int, any, *refusal) {
 	}
 	f.secrets = append(f.secrets, in.Assertion)
 	no := func(why string) (int, any, *refusal) { return 0, nil, &refusal{403, "login_refused", why} }
-	if f.nonces[in.Nonce] != device || f.spent[in.Nonce] {
+	if !f.spend(device, in.Nonce) {
 		return no("nonce unknown or used")
 	}
-	f.spent[in.Nonce] = true
 	u, ok := f.users[in.UserKeyID]
 	if !ok || u.device != device {
 		return no("unknown user key")
@@ -321,14 +388,14 @@ func (f *Tenant) login(device string, body []byte) (int, any, *refusal) {
 		return 200, map[string]any{"decision": f.b.Decision, "reason": "test_rule", "user": person}, nil
 	}
 	return 200, map[string]any{"decision": "allow", "reason": "no_matching_rule", "user": person,
-		"rights": map[string]any{"administrator": true, "groups": []string{"staff"}}, "offline_policy": f.policy(device)}, nil
+		"rights": map[string]any{"administrator": false, "groups": []string{"staff"}}, "offline_policy": f.policy(device)}, nil
 }
 
 func (f *Tenant) policy(device string) string {
 	users := []offline.PolicyUser{}
 	for id, u := range f.users {
 		if u.device == device {
-			users = append(users, offline.PolicyUser{UserKeyID: id, UserID: UserID, Login: Login, Administrator: true, Groups: []string{"staff"}})
+			users = append(users, offline.PolicyUser{UserKeyID: id, UserID: UserID, Login: Login, Groups: []string{"staff"}})
 		}
 	}
 	// Every issued policy is newer than the last, also within one second.
@@ -348,28 +415,35 @@ func (f *Tenant) offlineLog(device string, body []byte) (int, any, *refusal) {
 	var in struct {
 		Entries []client.OfflineEntry `json:"entries"`
 	}
-	if err := strict(body, &in); err != nil || len(in.Entries) == 0 || len(in.Entries) > proof.MaxOfflineEntries {
+	if err := strict(body, &in); err != nil || len(in.Entries) == 0 || len(in.Entries) > maxEntries {
 		return 0, nil, invalid("offline-log body")
 	}
-	for _, e := range in.Entries {
+	accepted := len(in.Entries)
+	if f.b.AcceptOnly > 0 {
+		accepted = min(accepted, f.b.AcceptOnly)
+	}
+	for i, e := range in.Entries {
 		f.secrets = append(f.secrets, e.Assertion)
 		u, ok := f.users[e.UserKeyID]
 		if !ok || u.device != device {
 			return 0, nil, invalid("unknown user key")
 		}
-		c, err := prooftest.UserOffline(e.Assertion, u.key)
+		c, err := f.verifier.UserOffline(e.Assertion, u.key)
 		if err != nil {
 			return 0, nil, invalid(err.Error())
 		}
 		if c.DeviceID != device || c.Seq != e.Seq || c.Event != e.Event || c.At != e.At {
 			return 0, nil, invalid("assertion for another entry")
 		}
+		if i >= accepted {
+			continue
+		}
 		if e.Seq != f.lastSeq+1 {
 			f.failures = append(f.failures, "gap in seq")
 		}
 		f.lastSeq = e.Seq
 	}
-	return 200, map[string]any{"accepted": len(in.Entries), "revoke": append([]string{}, f.b.Revoke...)}, nil
+	return 200, map[string]any{"accepted": accepted, "revoke": append([]string{}, f.b.Revoke...)}, nil
 }
 
 func strict(raw []byte, v any) error {

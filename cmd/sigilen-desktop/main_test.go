@@ -32,7 +32,8 @@ type computer struct {
 	tenant *devicetest.Tenant
 	dir    string
 	path   string
-	output bytes.Buffer // everything printed or logged so far
+	ahead  time.Duration // how far this computer's clock moved on
+	output bytes.Buffer  // everything printed or logged so far
 }
 
 func newComputer(t *testing.T) *computer {
@@ -45,7 +46,7 @@ func newComputer(t *testing.T) *computer {
 func (c *computer) run(stdin string, args ...string) (code int, stdout, stderr string) {
 	c.t.Helper()
 	var out, errOut bytes.Buffer
-	a := &app{in: strings.NewReader(stdin), out: &out, errOut: &errOut, now: time.Now}
+	a := &app{in: strings.NewReader(stdin), out: &out, errOut: &errOut, now: func() time.Time { return time.Now().Add(c.ahead) }}
 	code = a.run(args)
 	c.output.WriteString(out.String() + errOut.String())
 	return code, out.String(), errOut.String()
@@ -139,7 +140,7 @@ func TestEnrollAddUserAndLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log := offline.NewLog(c.dir, st.DeviceID)
+	log := offline.NewLog(c.dir, st.Issuer, st.DeviceID)
 	for i := range 4 {
 		d := c.store().Decide(uk, time.Now())
 		if d.Allow != (i < 3) {
@@ -442,6 +443,8 @@ func TestSecretsAreNotAcceptedAsArguments(t *testing.T) {
 		{"user", "add", "--login", "x", secret},
 		{secret},
 		{"user", secret},
+		{"offline-log", secret},
+		{"offline-log", "upload", secret},
 		{"login", "--user-key", "x", "--event", secret},
 		{"enroll", "--issuer", c.tenant.Issuer},
 		{},
@@ -479,7 +482,7 @@ func TestHelpAndVersion(t *testing.T) {
 	c := newComputer(t)
 	contains(t, c.must("", "version"), "sigilen-desktop "+devVersion)
 	contains(t, c.must("", "help"), "not for production")
-	for _, cmd := range [][]string{{"enroll"}, {"status"}, {"heartbeat"}, {"policy", "show"}, {"user", "add"}, {"login"}} {
+	for _, cmd := range [][]string{{"enroll"}, {"status"}, {"heartbeat"}, {"policy", "show"}, {"user", "add"}, {"login"}, {"offline-log", "upload"}} {
 		code, _, errOut := c.run("", append(cmd, "-help")...)
 		if code != exitOK || !strings.Contains(errOut, "Usage of") {
 			t.Errorf("%v: exit %d: %s", cmd, code, errOut)

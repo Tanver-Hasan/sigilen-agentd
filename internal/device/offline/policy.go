@@ -18,11 +18,11 @@
 //
 // Decide denies unless the policy verifies, has not expired, names the
 // person's key, the key was not revoked since, the clock has not moved back,
-// and fewer than max_offline_logins logins were allowed since the policy was
-// fetched. The count is for the whole computer, not for each person, and
-// every event counts. It is written before the answer is allow: if it cannot
-// be written, the answer is deny. A newer policy, which only an online
-// computer gets, starts the count again.
+// and fewer than max_offline_logins logins of that key were allowed since its
+// last successful online login. Each user key has its own count, and every
+// event counts. The count is written before the answer is allow: if it cannot
+// be written, the answer is deny. Only OnlineLogin starts a count again: a
+// newer policy, or Clear, does not.
 //
 // The caller must then have the person's key sign the log entry (Log.Append)
 // and let the person in only if that worked: the signature is what proves

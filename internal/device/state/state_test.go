@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/config"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/localfile"
@@ -69,6 +70,32 @@ func TestCreateLoadUpdate(t *testing.T) {
 	}
 	if s, _ := Load(path); s.DeviceID != "dev_1" || s.Issuer != "https://tenant.example" {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A state file written before wire format 1.1 loads as it is, and a changed
+// one loads again.
+func TestVersion10StateIsRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	old := `{"version":1,"issuer":"https://tenant.example","device_id":"dev_1","binding":"software","device_key_label":"device-1",` +
+		`"device_key_id":"kid","heartbeat_seconds":600,"device_state":"active","last_heartbeat_at":"2025-12-23T00:00:00Z",` +
+		`"users":[{"user_key_id":"uk_1","user_id":"u1","key_label":"user-1","key_id":"k1"}]}`
+	if err := localfile.WriteOwnerOnly(path, []byte(old)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(path)
+	if err != nil || s.HeartbeatSeconds != 600 || s.User("uk_1") == nil || s.Backoff != nil {
+		t.Fatalf("%+v %v", s, err)
+	}
+	until := time.Unix(1766448000, 0).UTC()
+	if err := Update(path, func(s *State) error { s.Backoff = &Backoff{Failures: 2, Until: until}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = Load(path); err != nil || s.Backoff == nil || s.Backoff.Failures != 2 || !s.Backoff.Until.Equal(until) || s.User("uk_1") == nil {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if err := Update(path, func(s *State) error { s.Backoff.Failures = 0; return nil }); err == nil {
+		t.Fatal("an invalid back-off was stored")
 	}
 }
 

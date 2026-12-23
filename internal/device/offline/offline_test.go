@@ -90,7 +90,7 @@ func TestVerifyVector(t *testing.T) {
 	}
 	var f struct {
 		Now     int64
-		Vectors []struct{ Name, JWS string }
+		Vectors []struct{ Name, JWS, Expected, Reason string }
 	}
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
@@ -99,17 +99,30 @@ func TestVerifyVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reasons := map[string]string{"wrong_iss": "bad_iss", "wrong_sub": "bad_sub", "wrong_typ": "bad_typ", "expired": "expired", "wrong_key": "bad_signature"}
+	policies := 0
 	for _, v := range f.Vectors {
 		p, err := offline.Verify(v.JWS, keys, issuer, "dev_01EXAMPLE", time.Unix(f.Now, 0))
-		if v.Name != "offline_policy" {
+		if !strings.HasPrefix(v.Name, "offline_policy") {
 			if err == nil {
 				t.Errorf("%s passed as a policy", v.Name)
 			}
 			continue
 		}
-		if err != nil || p.MaxOfflineLogins != 20 || len(p.Users) != 1 || p.Users[0].UserKeyID != "uk_01EXAMPLE" {
-			t.Fatalf("%+v %v", p, err)
+		policies++
+		if v.Expected == "valid" {
+			if err != nil || p.MaxOfflineLogins != 20 || len(p.Users) != 1 || p.Users[0].UserKeyID != "uk_01EXAMPLE" {
+				t.Fatalf("%+v %v", p, err)
+			}
+			continue
 		}
+		var ve *offline.VerifyError
+		if !errors.As(err, &ve) || reasons[v.Reason] == "" || ve.Reason != reasons[v.Reason] {
+			t.Errorf("%s: %v", v.Name, err)
+		}
+	}
+	if policies != 1+len(reasons) {
+		t.Fatalf("%d policy vectors", policies)
 	}
 }
 
@@ -198,18 +211,38 @@ func TestDecide(t *testing.T) {
 	if d := s.Decide(userA, now.Add(time.Minute)); d.Allow || d.Reason != offline.ReasonLimit || d.User.UserID != "" {
 		t.Fatalf("%+v", d)
 	}
-	if st, err := s.Status(now); err != nil || st.Used != 2 {
+	if st, err := s.Status(now); err != nil || st.Used[userA] != 2 {
 		t.Fatalf("%+v %v", st, err)
 	}
-	// Storing the same policy again does not reset the count; a newer one does.
+	// Neither the same policy, a newer one, nor being blocked for a while
+	// starts the count again. An online login does.
 	ctx := context.Background()
+	limited := func(what string) {
+		t.Helper()
+		if d := s.Decide(userA, now.Add(time.Minute)); d.Allow || d.Reason != offline.ReasonLimit {
+			t.Fatalf("%s: %+v", what, d)
+		}
+	}
 	if _, err := s.Refresh(ctx, source{jws: sign(good())}, now); err != nil {
 		t.Fatal(err)
 	}
-	if d := s.Decide(userA, now.Add(time.Minute)); d.Reason != offline.ReasonLimit {
-		t.Fatalf("%+v", d)
+	limited("same policy")
+	newer := source{jws: sign(good().with("iat", now.Unix()+5))}
+	if _, err := s.Refresh(ctx, newer, now.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := s.Refresh(ctx, source{jws: sign(good().with("iat", now.Unix()+5))}, now.Add(5*time.Second)); err != nil {
+	limited("newer policy")
+	if err := s.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.Decide(userA, now.Add(time.Minute)); d.Allow || d.Reason != offline.ReasonNoPolicy {
+		t.Fatalf("cleared: %+v", d)
+	}
+	if _, err := s.Refresh(ctx, newer, now.Add(5*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	limited("policy after being blocked")
+	if err := s.OnlineLogin(userA); err != nil {
 		t.Fatal(err)
 	}
 	if d := s.Decide(userA, now.Add(time.Minute)); !d.Allow {
@@ -365,7 +398,7 @@ func TestLog(t *testing.T) {
 	dir := t.TempDir()
 	key := prooftest.FixedKey(prooftest.UserScalar)
 	pub := key.Public().(*ecdsa.PublicKey)
-	l := offline.NewLog(dir, device)
+	l := offline.NewLog(dir, issuer, device)
 	if b, err := l.Batch(); err != nil || len(b) != 0 {
 		t.Fatalf("%v %v", b, err)
 	}
@@ -381,8 +414,9 @@ func TestLog(t *testing.T) {
 	if err != nil || len(b) != 3 {
 		t.Fatalf("%d %v", len(b), err)
 	}
+	ver := &prooftest.Verifier{Issuer: issuer}
 	for i, e := range b {
-		c, err := prooftest.UserOffline(e.Assertion, pub)
+		c, err := ver.UserOffline(e.Assertion, pub)
 		if err != nil || c.Seq != int64(i+1) || c.Seq != e.Seq || c.DeviceID != device || c.At != e.At || c.Event != e.Event {
 			t.Fatalf("%+v %v", c, err)
 		}
@@ -403,57 +437,148 @@ func TestLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Numbers go on after everything was uploaded, and after a restart.
-	if seq, err := offline.NewLog(dir, device).Append(key, userA, proof.EventLogin, now); err != nil || seq != 4 {
+	if seq, err := offline.NewLog(dir, issuer, device).Append(key, userA, proof.EventLogin, now); err != nil || seq != 4 {
 		t.Fatalf("%d %v", seq, err)
 	}
 	if err := localfile.CheckOwnerOnly(filepath.Join(dir, "offline-log.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := offline.NewLog(dir, "dev_2").Append(key, userA, proof.EventLogin, now); err == nil {
+	if _, err := offline.NewLog(dir, issuer, "dev_2").Append(key, userA, proof.EventLogin, now); err == nil {
 		t.Fatal("another computer's log was continued")
 	}
 	if err := offline.Reset(dir); err != nil {
 		t.Fatal(err)
 	}
-	if seq, err := offline.NewLog(dir, "dev_2").Append(key, userA, proof.EventLogin, now); err != nil || seq != 1 {
+	if seq, err := offline.NewLog(dir, issuer, "dev_2").Append(key, userA, proof.EventLogin, now); err != nil || seq != 1 {
 		t.Fatalf("%d %v", seq, err)
 	}
 }
 
-// 200 entries do not fit in a 64 KiB body, so a batch is also cut by size.
+// An upload holds at most 100 entries, and fewer when they would not fit in
+// a 64 KiB body.
 func TestBatchFitsInARequest(t *testing.T) {
 	key := prooftest.FixedKey(prooftest.UserScalar)
-	l := offline.NewLog(t.TempDir(), "dev_"+strings.Repeat("d", 36))
-	for range 210 {
-		if _, err := l.Append(key, "uk_"+strings.Repeat("u", 36), proof.EventElevation, now); err != nil {
-			t.Fatal(err)
+	for name, tc := range map[string]struct {
+		issuer string
+		first  int // 0: fewer than 100
+	}{
+		"by count": {issuer, 100},
+		"by size":  {"https://" + strings.Repeat("tenant.", 30) + "example", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := offline.NewLog(t.TempDir(), tc.issuer, "dev_1")
+			for range 210 {
+				if _, err := l.Append(key, "uk_"+strings.Repeat("u", 36), proof.EventElevation, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			total := 0
+			for {
+				b, err := l.Batch()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(b) == 0 {
+					break
+				}
+				body, err := client.OfflineLogBody(b)
+				if err != nil || len(body) > 65536 || len(b) > 100 {
+					t.Fatalf("%d entries, %d bytes, %v", len(b), len(body), err)
+				}
+				if total == 0 && ((tc.first > 0 && len(b) != tc.first) || (tc.first == 0 && len(b) >= 100)) {
+					t.Fatalf("first batch: %d entries, %d bytes", len(b), len(body))
+				}
+				if b[0].Seq != int64(total+1) {
+					t.Fatalf("starts at %d", b[0].Seq)
+				}
+				total += len(b)
+				if err := l.Accepted(b, len(b)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if total != 210 {
+				t.Fatalf("%d entries", total)
+			}
+		})
+	}
+}
+
+func twoUsers() claims {
+	return good().with("users", []claims{
+		{"user_key_id": userA, "user_id": "u1", "login": "a@example", "administrator": false, "groups": []string{}},
+		{"user_key_id": "uk_b", "user_id": "u2", "login": "b@example", "administrator": false, "groups": []string{}}})
+}
+
+func TestLimitIsForEachUserKey(t *testing.T) {
+	s, _ := stored(t, twoUsers())
+	use := func(id string, want ...bool) {
+		t.Helper()
+		for i, w := range want {
+			if d := s.Decide(id, now); d.Allow != w || (!w && d.Reason != offline.ReasonLimit) {
+				t.Fatalf("%s, login %d: %+v", id, i+1, d)
+			}
 		}
 	}
-	total := 0
-	for {
-		b, err := l.Batch()
+	use(userA, true, true, false)
+	use("uk_b", true, true, false) // not used up by the other person
+	if err := s.OnlineLogin("uk_b"); err != nil {
+		t.Fatal(err)
+	}
+	use(userA, false) // another person's online login does not help
+	use("uk_b", true, true, false)
+	if err := s.OnlineLogin("uk_unknown"); err != nil {
+		t.Fatal(err)
+	}
+	if err := offline.NewStore(t.TempDir(), issuer, device).OnlineLogin(userA); err != nil {
+		t.Fatalf("without a file: %v", err)
+	}
+}
+
+// A file of wire format 1.0 has one count for the computer.
+func TestVersion1FileIsRead(t *testing.T) {
+	v1 := func(used int, jws string) []byte {
+		raw, err := json.Marshal(map[string]any{"version": 1, "policy": jws,
+			"key":  jose.JSONWebKey{Key: &tenant.Private.PublicKey, KeyID: prooftest.KID(tenant.Public())},
+			"used": used, "last_seen": now.Unix(), "revoked": []string{"uk_b"}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(b) == 0 {
-			break
-		}
-		body, err := client.OfflineLogBody(b)
-		if err != nil || len(body) > proof.MaxBodyBytes || len(b) > proof.MaxOfflineEntries {
-			t.Fatalf("%d entries, %d bytes, %v", len(b), len(body), err)
-		}
-		if b[0].Seq != int64(total+1) {
-			t.Fatalf("starts at %d", b[0].Seq)
-		}
-		if total == 0 {
-			t.Logf("first batch: %d entries, %d bytes", len(b), len(body))
-		}
-		total += len(b)
-		if err := l.Accepted(b, len(b)); err != nil {
+		return raw
+	}
+	open := func(raw []byte) *offline.Store {
+		dir := t.TempDir()
+		if err := localfile.WriteOwnerOnly(filepath.Join(dir, "offline-policy.json"), raw); err != nil {
 			t.Fatal(err)
 		}
+		return offline.NewStore(dir, issuer, device)
 	}
-	if total != 210 {
-		t.Fatalf("%d entries", total)
+	s := open(v1(1, sign(twoUsers())))
+	if st, err := s.Status(now); err != nil || st.Used[userA] != 1 || st.Used["uk_b"] != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if d := s.Decide("uk_b", now); d.Allow || d.Reason != offline.ReasonRevoked {
+		t.Fatalf("%+v", d)
+	}
+	for i, want := range []bool{true, false} { // one of two was used before
+		if d := s.Decide(userA, now); d.Allow != want {
+			t.Fatalf("login %d: %+v", i+1, d)
+		}
+	}
+	// The old count also survives a newer policy.
+	s = open(v1(2, sign(twoUsers())))
+	if _, err := s.Refresh(context.Background(), source{jws: sign(twoUsers().with("iat", now.Unix()+1))}, now); err != nil {
+		t.Fatal(err)
+	}
+	if d := s.Decide(userA, now); d.Allow || d.Reason != offline.ReasonLimit {
+		t.Fatalf("%+v", d)
+	}
+	for name, raw := range map[string][]byte{
+		"negative count":  v1(-1, sign(twoUsers())),
+		"other computer":  v1(0, sign(twoUsers().with("sub", "dev_2"))),
+		"unknown version": []byte(strings.Replace(string(v1(0, sign(twoUsers()))), `"version":1`, `"version":3`, 1)),
+	} {
+		if d := open(raw).Decide(userA, now); d.Allow || d.Reason != offline.ReasonInvalid {
+			t.Errorf("%s: %+v", name, d)
+		}
 	}
 }

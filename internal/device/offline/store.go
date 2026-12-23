@@ -49,7 +49,7 @@ func remove(path string) error {
 	return nil
 }
 
-// Store is the policy and the login count of one computer, in dir.
+// Store is the policy and the login counts of one computer, in dir.
 type Store struct {
 	dir, issuer, deviceID string
 }
@@ -59,17 +59,32 @@ func NewStore(dir, issuer, deviceID string) *Store {
 	return &Store{dir: dir, issuer: issuer, deviceID: deviceID}
 }
 
-// record is the file: policy and count together, so neither can be lost
+const recordVersion = 2
+
+// record is the file: policy and counts together, so neither can be lost
 // without the other.
 type record struct {
-	Version int             `json:"version"`
-	Policy  string          `json:"policy"`
-	Key     jose.JSONWebKey `json:"key"`
-	Used    int             `json:"used"`
+	Version int `json:"version"`
+	// Policy and Key are empty after Clear; the counts stay.
+	Policy string           `json:"policy,omitempty"`
+	Key    *jose.JSONWebKey `json:"key,omitempty"`
+	// Used counts the offline logins of each user key id since its last
+	// successful online login.
+	Used map[string]int `json:"used,omitempty"`
 	// LastSeen is the latest time seen (Unix seconds).
 	LastSeen int64 `json:"last_seen"`
 	// Revoked holds user key ids refused until a newer policy arrives.
 	Revoked []string `json:"revoked,omitempty"`
+}
+
+// recordV1 is the file of wire format 1.0: one count for the whole computer.
+type recordV1 struct {
+	Version  int             `json:"version"`
+	Policy   string          `json:"policy"`
+	Key      jose.JSONWebKey `json:"key"`
+	Used     int             `json:"used"`
+	LastSeen int64           `json:"last_seen"`
+	Revoked  []string        `json:"revoked,omitempty"`
 }
 
 func (s *Store) path() string { return filepath.Join(s.dir, policyFile) }
@@ -79,6 +94,8 @@ func (s *Store) locked(f func() error) error {
 }
 
 // load reads the file and verifies the policy in it, except for the time.
+// With an error the record is still returned when the file itself is sound:
+// its counts stay valid without a policy, or with one that does not verify.
 func (s *Store) load() (*record, *Policy, error) {
 	raw, err := readOwnerOnly(s.path(), maxPolicyFileBytes)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -87,23 +104,69 @@ func (s *Store) load() (*record, *Policy, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	var head struct {
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(raw, &head) != nil {
+		return nil, nil, errFile
+	}
+	if head.Version == 1 {
+		return s.loadV1(raw)
+	}
 	var r record
-	if err := decodeStrict(raw, &r); err != nil || r.Version != 1 || r.Used < 0 || r.LastSeen <= 0 {
+	if err := decodeStrict(raw, &r); err != nil || r.Version != recordVersion || r.LastSeen <= 0 {
 		return nil, nil, errFile
 	}
-	pub, ok := r.Key.Key.(*ecdsa.PublicKey)
-	if !ok || r.Key.KeyID == "" {
+	for id, n := range r.Used {
+		if id == "" || n < 0 {
+			return nil, nil, errFile
+		}
+	}
+	if r.Used == nil {
+		r.Used = map[string]int{}
+	}
+	if r.Policy == "" {
+		return &r, nil, ErrNoPolicy
+	}
+	p, err := s.verifyStored(r.Policy, r.Key)
+	return &r, p, err
+}
+
+// loadV1 converts a file of wire format 1.0. Its one count does not say who
+// logged in, so each person in the policy starts with all of it: nobody gets
+// more offline logins than before.
+func (s *Store) loadV1(raw []byte) (*record, *Policy, error) {
+	var old recordV1
+	if err := decodeStrict(raw, &old); err != nil || old.Used < 0 || old.LastSeen <= 0 {
 		return nil, nil, errFile
 	}
-	p, _, err := verifySignature(r.Policy, map[string]*ecdsa.PublicKey{r.Key.KeyID: pub}, s.issuer, s.deviceID)
+	p, err := s.verifyStored(old.Policy, &old.Key)
 	if err != nil {
 		return nil, nil, err
 	}
-	return &r, p, nil
+	r := &record{Version: recordVersion, Policy: old.Policy, Key: &old.Key, Used: map[string]int{}, LastSeen: old.LastSeen, Revoked: old.Revoked}
+	if old.Used > 0 {
+		for _, u := range p.Users {
+			r.Used[u.UserKeyID] = old.Used
+		}
+	}
+	return r, p, nil
+}
+
+func (s *Store) verifyStored(jws string, key *jose.JSONWebKey) (*Policy, error) {
+	if key == nil || key.KeyID == "" {
+		return nil, errFile
+	}
+	pub, ok := key.Key.(*ecdsa.PublicKey)
+	if !ok {
+		return nil, errFile
+	}
+	p, _, err := verifySignature(jws, map[string]*ecdsa.PublicKey{key.KeyID: pub}, s.issuer, s.deviceID)
+	return p, err
 }
 
 func (s *Store) save(r *record) error {
-	r.Version = 1
+	r.Version = recordVersion
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -145,15 +208,20 @@ func (s *Store) Accept(ctx context.Context, src Source, jws string, now time.Tim
 	}
 	err = s.locked(func() error {
 		// An unreadable or invalid file is replaced: the new policy verified.
-		if old, stored, err := s.load(); err == nil {
+		next := &record{Policy: jws, Key: &jose.JSONWebKey{Key: key, KeyID: p.KeyID}, LastSeen: now.Unix()}
+		old, stored, err := s.load()
+		if err == nil {
 			if stored.IssuedAt.After(p.IssuedAt) {
 				return ErrOlder
 			}
 			if old.Policy == jws {
-				return nil // nothing new: the count goes on
+				return nil // nothing new
 			}
 		}
-		return s.save(&record{Policy: jws, Key: jose.JSONWebKey{Key: key, KeyID: p.KeyID}, LastSeen: now.Unix()})
+		if old != nil {
+			next.Used = old.Used
+		}
+		return s.save(next)
 	})
 	if err != nil {
 		return nil, err
@@ -161,10 +229,24 @@ func (s *Store) Accept(ctx context.Context, src Source, jws string, now time.Tim
 	return p, nil
 }
 
+// OnlineLogin starts the count of one user key again. Call it only after the
+// tenant itself allowed a login with that key.
+func (s *Store) OnlineLogin(userKeyID string) error {
+	return s.locked(func() error {
+		r, _, _ := s.load()
+		if r == nil || r.Used[userKeyID] == 0 {
+			return nil
+		}
+		delete(r.Used, userKeyID)
+		return s.save(r)
+	})
+}
+
 // Status describes the stored policy.
 type Status struct {
 	Policy *Policy
-	Used   int
+	// Used is the count of offline logins by user key id.
+	Used map[string]int
 }
 
 // Status returns the stored policy. The error is ErrNoPolicy without one,
@@ -177,9 +259,19 @@ func (s *Store) Status(now time.Time) (*Status, error) {
 	return &Status{Policy: p, Used: r.Used}, p.checkTime(now)
 }
 
-// Clear removes the policy, so every offline login is denied.
-func (s *Store) Clear() error {
-	return s.locked(func() error { return remove(s.path()) })
+// Clear removes the policy, so every offline login is denied. The counts
+// stay: being blocked for a while does not give anyone new offline logins.
+func (s *Store) Clear() error { return s.locked(s.clear) }
+
+func (s *Store) clear() error {
+	r, _, _ := s.load()
+	if r == nil || len(r.Used) == 0 {
+		return remove(s.path())
+	}
+	if err := s.save(&record{Used: r.Used, LastSeen: r.LastSeen}); err != nil {
+		return errors.Join(err, remove(s.path()))
+	}
+	return nil
 }
 
 // Revoke denies the given user key ids until a newer policy is stored.
@@ -194,7 +286,7 @@ func (s *Store) Revoke(userKeyIDs []string) error {
 		}
 		if err != nil {
 			// It denies everyone already; make that permanent.
-			return remove(s.path())
+			return s.clear()
 		}
 		for _, id := range userKeyIDs {
 			if !slices.Contains(r.Revoked, id) {
@@ -270,10 +362,10 @@ func (s *Store) decide(userKeyID string, now time.Time) Decision {
 	if slices.Contains(r.Revoked, userKeyID) {
 		return deny(ReasonRevoked)
 	}
-	if r.Used >= p.MaxOfflineLogins {
+	if r.Used[userKeyID] >= p.MaxOfflineLogins {
 		return deny(ReasonLimit)
 	}
-	r.Used++
+	r.Used[userKeyID]++
 	if err := s.save(r); err != nil {
 		return Decision{Reason: ReasonNotPersisted}
 	}

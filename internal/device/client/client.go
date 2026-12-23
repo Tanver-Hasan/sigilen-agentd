@@ -1,4 +1,4 @@
-// Package client calls the tenant's computer login routes (wire format v1):
+// Package client calls the tenant's computer login routes (wire format v1.1):
 //
 //	POST /device/v1/enroll       Client.Enroll      no device proof: the body is signed
 //	POST /device/v1/nonce        Device.Nonce       empty body
@@ -15,6 +15,10 @@
 // retried, and every request carries its own proof. Errors are fixed
 // messages: neither an error nor a log line quotes the server's text, an id,
 // a code or a signed object.
+//
+// 429 and 503 are an *UnavailableError with the server's Retry-After. For a
+// login, that and a *NetworkError mean "offline" (see Offline); a background
+// call waits before it tries again.
 package client
 
 import (
@@ -29,6 +33,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,6 +62,8 @@ const (
 	// The interval a tenant may ask for is kept inside these bounds.
 	minHeartbeatSeconds = 30
 	maxHeartbeatSeconds = 24 * 60 * 60
+	// maxRetryAfter bounds what a Retry-After header may ask for.
+	maxRetryAfter = 24 * time.Hour
 )
 
 // Errors. Their text is shown to the person at the computer.
@@ -71,6 +78,7 @@ var (
 	ErrUnsupportedBootstrap = errors.New("the tenant does not support this way of setting up a person")
 	ErrLoginRefused         = errors.New("the tenant refused the login")
 	ErrRateLimited          = errors.New("too many attempts: wait and try again")
+	ErrUnavailable          = errors.New("the tenant is temporarily unavailable: try again later")
 	ErrServer               = errors.New("the tenant could not answer: try again later")
 	ErrUnexpected           = errors.New("the tenant gave an unexpected answer")
 	ErrTooLarge             = errors.New("the request is too large to send")
@@ -80,6 +88,26 @@ var (
 type NetworkError struct{ Kind string }
 
 func (e *NetworkError) Error() string { return "the tenant could not be reached (" + e.Kind + ")" }
+
+// UnavailableError is a 429 or 503 answer. It unwraps to ErrRateLimited or
+// ErrUnavailable.
+type UnavailableError struct {
+	// RetryAfter is how long the tenant asked to wait; 0 when it did not say.
+	RetryAfter time.Duration
+	err        error
+}
+
+func (e *UnavailableError) Error() string { return e.err.Error() }
+func (e *UnavailableError) Unwrap() error { return e.err }
+
+// Offline reports whether err means that the tenant gave no answer to the
+// question: it could not be reached, or it said 429 or 503. Every other
+// error is an answer, and never a reason to decide without the tenant.
+func Offline(err error) bool {
+	var ne *NetworkError
+	var ue *UnavailableError
+	return errors.As(err, &ne) || errors.As(err, &ue)
+}
 
 // CheckIssuer reports whether issuer can be used: an https origin, or http
 // to a loopback host. One trailing slash is allowed and kept, because the
@@ -187,7 +215,7 @@ type Device struct {
 // JWKS returns the tenant's published key set, unparsed.
 func (d *Device) JWKS(ctx context.Context) ([]byte, error) { return d.c.JWKS(ctx) }
 
-// Nonce asks for a one-time nonce for a login.
+// Nonce asks for a one-time nonce for a login or a new user key.
 func (d *Device) Nonce(ctx context.Context) (string, error) {
 	var out struct {
 		Nonce     string `json:"nonce"`
@@ -208,23 +236,29 @@ type UserKey struct {
 	UserID    string `json:"user_id"`
 }
 
-// AddUserKey registers a person's public key on this computer. accessPass
-// proves who the person is.
-func (d *Device) AddUserKey(ctx context.Context, login string, jwk jose.JSONWebKey, binding, accessPass string) (*UserKey, error) {
+// AddUserKey registers the public half of a person's new key on this
+// computer. The key signs over nonce to show that this computer holds it;
+// accessPass proves who the person is.
+func (d *Device) AddUserKey(ctx context.Context, userKey crypto.Signer, login, nonce, binding, accessPass string) (*UserKey, error) {
 	type bootstrap struct {
 		Type string `json:"type"`
 		Code string `json:"code"`
 	}
-	if login == "" || accessPass == "" || !jwk.IsPublic() {
-		return nil, errors.New("client: login, access pass and public key are required")
+	if accessPass == "" {
+		return nil, errors.New("client: an access pass is required")
+	}
+	possession, err := d.c.proofs.UserKey(userKey, d.c.issuer, d.id, login, nonce)
+	if err != nil {
+		return nil, err
 	}
 	var out UserKey
-	err := d.call(ctx, http.MethodPost, PathUserKeys, struct {
-		Login     string          `json:"login"`
-		UserJWK   jose.JSONWebKey `json:"user_jwk"`
-		Binding   string          `json:"binding"`
-		Bootstrap bootstrap       `json:"bootstrap"`
-	}{login, jwk, binding, bootstrap{"access_pass", accessPass}}, http.StatusCreated, &out)
+	err = d.call(ctx, http.MethodPost, PathUserKeys, struct {
+		Login      string          `json:"login"`
+		UserJWK    jose.JSONWebKey `json:"user_jwk"`
+		Binding    string          `json:"binding"`
+		Possession string          `json:"possession"`
+		Bootstrap  bootstrap       `json:"bootstrap"`
+	}{login, jose.JSONWebKey{Key: userKey.Public()}, binding, possession, bootstrap{"access_pass", accessPass}}, http.StatusCreated, &out)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +373,9 @@ const (
 	StateRetired DeviceState = "retired"
 )
 
-// HeartbeatResult is the answer to a heartbeat.
+// HeartbeatResult is the answer to a heartbeat. The tenant also answers a
+// blocked or retired computer: with that state, and every user key in
+// SignOut.
 type HeartbeatResult struct {
 	State            DeviceState `json:"state"`
 	SignOut          []string    `json:"sign_out"`
@@ -458,7 +494,7 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 		return c.networkError(r.path, err)
 	}
 	if res.StatusCode != r.want {
-		err := statusError(res.StatusCode, raw)
+		err := statusError(res.StatusCode, raw, retryAfter(res.Header.Get("Retry-After"), time.Now()))
 		c.log.Warn("tenant refused a request", "event", "desktop_request_refused", "route", r.path, "status", res.StatusCode)
 		return err
 	}
@@ -487,7 +523,7 @@ func (c *Client) badAnswer(path string) error {
 
 // statusError maps an error answer to a fixed error. The server's key picks
 // the message only where the wire format defines it.
-func statusError(status int, raw []byte) error {
+func statusError(status int, raw []byte, wait time.Duration) error {
 	var doc struct {
 		Error string `json:"error"`
 	}
@@ -516,12 +552,26 @@ func statusError(status int, raw []byte) error {
 	case http.StatusNotFound:
 		return ErrNotEnabled
 	case http.StatusTooManyRequests:
-		return ErrRateLimited
+		return &UnavailableError{RetryAfter: wait, err: ErrRateLimited}
+	case http.StatusServiceUnavailable:
+		return &UnavailableError{RetryAfter: wait, err: ErrUnavailable}
 	}
 	if status >= 500 {
 		return ErrServer
 	}
 	return fmt.Errorf("%w (HTTP %d)", ErrUnexpected, status)
+}
+
+// retryAfter reads a Retry-After header: seconds or an HTTP date. Anything
+// else, or a time that has passed, is 0.
+func retryAfter(v string, now time.Time) time.Duration {
+	if s, err := strconv.ParseUint(v, 10, 64); err == nil {
+		return time.Duration(min(s, uint64(maxRetryAfter/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return min(max(t.Sub(now), 0), maxRetryAfter)
+	}
+	return 0
 }
 
 // validID accepts printable ASCII without spaces: ids go into signed claims,

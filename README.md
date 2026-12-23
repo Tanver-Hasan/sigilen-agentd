@@ -1522,13 +1522,14 @@ Deleting the state folder removes the credentials and the password-encryption ke
 What it does today:
 
 - creates a signing key for the computer and enrolls it with a tenant, using an enrollment code;
-- creates a signing key for each person on the computer and registers it with that person's access pass;
+- creates a signing key for each person on the computer and registers it with that person's access pass and a proof that this computer holds the key;
 - signs every request to the tenant, sends a heartbeat, and asks for a login decision;
-- fetches the signed offline policy, verifies it against the tenant's published keys, and keeps the last good one.
+- fetches the signed offline policy, verifies it against the tenant's published keys, and keeps the last good one;
+- decides a login with that policy when the tenant cannot be reached or answers 429 or 503, records it in a signed log, and uploads the log later.
 
 What it does **not** do yet:
 
-- **It does not change how anyone logs in to the computer.** Nothing hooks into the Windows, macOS or Linux login screen; `login` is a test command that prints the decision. No command performs an offline login or uploads the offline log yet.
+- **It does not change how anyone logs in to the computer.** Nothing hooks into the Windows, macOS or Linux login screen; `login` is a test command that prints the decision.
 - **Keys are files.** They are readable only by the account that runs the program (and, on Windows, administrators and SYSTEM), but anyone who can read them can copy them. TPM 2.0 and the Apple Secure Enclave are not supported yet. The tenant is told that the key is the weaker `software` kind.
 - It does not run in the background: each command does one thing and exits.
 - The heartbeat reports the operating system version only (not on macOS). Disk encryption, screen lock and firewall are reported as unknown.
@@ -1555,14 +1556,19 @@ CGO_ENABLED=0 go build -trimpath -o sigilen-desktop ./cmd/sigilen-desktop
 | `heartbeat` | Sends one heartbeat and prints the computer's state in the tenant. |
 | `policy show` | Fetches and verifies the offline policy, keeps it, and prints a summary with the people in it. |
 | `user add --login <login> --pass-file <path\|->` | Creates a key for a person and registers it. Prints the user key id. |
-| `login --user-key <id> --event login\|unlock\|elevation\|remote\|ssh` | Asks for a decision and prints it. For development and tests. |
+| `login --user-key <id> --event login\|unlock\|elevation\|remote\|ssh` | Asks for a decision and prints it. Without an answer from the tenant the stored offline policy decides, and an allowed login goes into the offline log. For development and tests. |
+| `offline-log upload` | Sends the recorded offline logins, oldest first, at most 100 in a request. What the tenant accepted is removed from the log. |
 | `version` | Prints `sigilen-desktop <version>`. |
 
 Every command but `version` takes `--state <path>`. Without it the state file is `SIGILEN_DESKTOP_STATE`, else `~/.sigilen-desktop/state.json`; keys, the offline policy and the offline log are kept beside it, owner-only. An enrollment code or access pass is read from a file or standard input only, never from the command line. Errors go to standard error, with JSON logs from level `warn` (set `SIGILEN_DESKTOP_LOG_LEVEL` to `debug`, `info`, `warn` or `error`).
 
 Exit codes: 0 for success, for `login` only when the decision is `allow`; 1 for an error, any other decision, or a computer that is blocked, retired or without its key; 2 for a usage error, or `status` on a computer that is not enrolled.
 
-When the tenant says that the computer is blocked or retired, the stored offline policy is deleted.
+When the tenant says that the computer is blocked or retired, the stored offline policy is deleted. After a heartbeat that says so, `login` refuses everyone until a later heartbeat says that the computer is active. A person's key that the tenant signs out in a heartbeat or an upload loses its offline logins until a newer policy names it again.
+
+The policy's limit of offline logins counts for each person's key. Only a login with that key that the tenant itself allowed starts its count again; a newer policy does not.
+
+After a 429 or 503 answer, `heartbeat`, `policy show` and `offline-log upload` do not contact the tenant again until the time in its `Retry-After` header has passed, and at least 30 seconds, doubling with each failure up to an hour. `login` does not wait.
 
 ## Build from source
 
