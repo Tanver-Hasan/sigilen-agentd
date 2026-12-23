@@ -1,12 +1,16 @@
 // Package netauth is the agent's side of network login: the signed calls to
 // the Sigilen tenant that decide whether a person may sign in to a network
-// device (package radius), and the checks on the tenant's signed answers.
+// device (package radius) or to an application that speaks LDAP (package
+// ldapserver), the directory searches of such an application, and the checks
+// on the tenant's signed answers.
 //
-// It is wire format 1.1, a contract with the Sigilen service: change it only
+// It is wire format 1.2, a contract with the Sigilen service: change it only
 // together with the service. testdata/vectors.json holds worked examples.
-// There is no fallback to 1.0: a tenant that knows only 1.0 answers 400, and
-// an answer without wire "1.1" is refused, so no device is answered until
-// the tenant is up to date.
+// There is no fallback to an older format: a tenant that does not know 1.2
+// answers 400 (and 404 on the LDAP routes), and an answer without wire "1.2"
+// is refused, so no device and no application is answered until the tenant
+// is up to date. On the RADIUS routes 1.2 has the fields and the meaning of
+// 1.1.
 //
 // # Request
 //
@@ -32,7 +36,7 @@
 // and exp at most 60 s apart (30 s clock skew), jti, and req_jti, the jti of
 // the request token that asked.
 //
-// Every answer also carries wire "1.1".
+// Every answer also carries wire "1.2".
 //
 // A decision (typ "sigilen-netauth-decision+jwt") also echoes request_id and
 // device_id, and decision is exactly "allow", "deny" or "challenge". A
@@ -51,7 +55,8 @@
 // spends it once and binds it to connector, device and user.
 //
 // Everything else is an *Error, and the caller then sends no RADIUS answer:
-// there is no fallback, no cached decision and no retry.
+// there is no fallback, no cached decision and no retry. The LDAP calls are
+// in ldap.go; they follow the same rules.
 package netauth
 
 import (
@@ -69,7 +74,7 @@ import (
 // Wire format constants.
 const (
 	// Wire is the format's version.
-	Wire = "1.1"
+	Wire = "1.2"
 	// Scheme is the Authorization scheme of a request token.
 	Scheme = "NetAuth"
 	// ConnectorPrefix precedes the connector id in iss and aud.

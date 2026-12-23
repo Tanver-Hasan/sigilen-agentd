@@ -157,7 +157,8 @@ func TestDecisionsThatDoNotCount(t *testing.T) {
 		"zero timeout":    {attr(map[string]any{"session_timeout": 0}), "bad_attributes"},
 		"an older tenant": {func(b *netauthtest.Behavior) { b.Old = true }, "bad_request"},
 		"wire 1.0":        {edit("wire", "1.0"), "wire_mismatch"},
-		"wire 1.2":        {edit("wire", "1.2"), "wire_mismatch"},
+		"wire 1.1":        {edit("wire", "1.1"), "wire_mismatch"},
+		"wire 1.3":        {edit("wire", "1.3"), "wire_mismatch"},
 		"no wire":         {edit("wire", nil), "wire_mismatch"},
 	} {
 		t.Run(name, func(t *testing.T) {

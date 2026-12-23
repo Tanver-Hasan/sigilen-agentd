@@ -357,7 +357,7 @@ func TestNotServedIsReportedToTheTenant(t *testing.T) {
 	}
 }
 
-// Against a tenant that knows only format 1.0 no device is answered.
+// Against a tenant that knows only an older format no device is answered.
 func TestOlderTenantServesNothing(t *testing.T) {
 	r := newRig(t, nil)
 	r.tenant.Set(func(b *netauthtest.Behavior) { b.Old = true })
@@ -373,7 +373,7 @@ func TestOlderTenantServesNothing(t *testing.T) {
 		t.Error("serving")
 	}
 	for _, w := range r.tenant.Wires() {
-		if w != "1.1" {
+		if w != "1.2" {
 			t.Errorf("fell back to %q", w)
 		}
 	}
