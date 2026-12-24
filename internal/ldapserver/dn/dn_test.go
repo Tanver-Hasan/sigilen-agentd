@@ -96,6 +96,7 @@ func TestParseBase(t *testing.T) {
 		"ou=a\\,b,dc=b":                      false,
 		"ou=a,dc=b\n":                        false,
 		"ou=a,dc=1,dc=2,dc=3,dc=4,dc=5,dc=6": true,
+
 		"ou=a,dc=1,dc=2,dc=3,dc=4,dc=5,dc=6,dc=7": false,
 		"": false,
 	} {
