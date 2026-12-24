@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	asn1 "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
 
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/ldapserver/ber"
@@ -696,9 +697,40 @@ func TestRootDSE(t *testing.T) {
 	if got := read("namingContexts").GetAttributeValues("namingContexts"); !slices.Equal(got, []string{testBase}) {
 		t.Error(got)
 	}
+	// A critical paged results control gets its response control: all of the
+	// root DSE is the first page.
+	paged := func(size uint32, cookie, filter string) (*ldap.SearchResult, error) {
+		p := &critical{ldap.NewControlPaging(size)}
+		p.SetCookie([]byte(cookie))
+		q := query("", ldap.ScopeBaseObject, filter)
+		q.Controls = []ldap.Control{p}
+		return c.Search(q)
+	}
+	for filter, entries := range map[string]int{"(objectClass=*)": 1, "(uid=x)": 0} {
+		res, err := paged(5, "", filter)
+		if err != nil || len(res.Entries) != entries || len(cookieOf(t, res)) != 0 {
+			t.Errorf("paged, %s: %v", filter, err)
+		}
+	}
+	_, err := paged(5, "abc", "(objectClass=*)")
+	r.want("a cookie", err, proto.UnwillingToPerform)
+	_, err = paged(0, "", "(objectClass=*)")
+	r.want("page size 0", err, proto.UnwillingToPerform)
 	if len(r.tenant.LDAPSearches()) != 0 {
 		t.Error("the tenant was asked")
 	}
+}
+
+// critical is a paged results control that is marked critical.
+type critical struct{ *ldap.ControlPaging }
+
+func (c *critical) Encode() *asn1.Packet {
+	p := c.ControlPaging.Encode()
+	out := asn1.Encode(asn1.ClassUniversal, asn1.TypeConstructed, asn1.TagSequence, nil, "")
+	out.AppendChild(p.Children[0])
+	out.AppendChild(asn1.NewBoolean(asn1.ClassUniversal, asn1.TypePrimitive, asn1.TagBoolean, true, ""))
+	out.AppendChild(p.Children[1])
+	return out
 }
 
 func TestPersonReadsOwnEntryOnly(t *testing.T) {

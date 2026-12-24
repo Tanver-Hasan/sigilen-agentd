@@ -104,7 +104,11 @@ func (n *conn) doSearch(m *proto.Message) found {
 	}
 	want := selectionOf(q.Attributes)
 	if len(q.Base) == 0 {
-		return n.rootDSE(m, want)
+		f := n.rootDSE(m, want)
+		if m.Paged != nil && f.code == proto.Success {
+			f.cookie = []byte{} // the first page is the last
+		}
+		return f
 	}
 	switch {
 	case n.session == nil:
@@ -273,6 +277,10 @@ func (n *conn) rootDSE(m *proto.Message, want selection) found {
 		return end(proto.NoSuchObject, "root_scope")
 	case q.Unsupported:
 		return end(proto.UnwillingToPerform, "unsupported_search")
+	case m.Paged != nil && len(m.Paged.Cookie) > 0: // none was ever given out
+		return end(proto.UnwillingToPerform, "cookie")
+	case m.Paged != nil && m.Paged.Size <= 0:
+		return end(proto.UnwillingToPerform, "page_size")
 	case q.Filter.Kind != proto.Present || !strings.EqualFold(q.Filter.Attribute, "objectClass"):
 		return end(proto.Success, "root_filter")
 	}
