@@ -213,7 +213,7 @@ func TestConfigShowLDAP(t *testing.T) {
 	if err := cmdConfig([]string{"show", "--ldap-config", path, "--state", filepath.Join(t.TempDir(), "s.json")}, &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"192.0.2.10:636", "/c.key", "max_connections 256, rate_per_minute 600"} {
+	for _, want := range []string{"192.0.2.10:636", "/c.key", "max_connections 256, rate_per_minute 200"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("lacks %q: %s", want, out.String())
 		}

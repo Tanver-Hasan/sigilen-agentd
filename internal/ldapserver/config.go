@@ -57,8 +57,12 @@ import (
 const (
 	DefaultPort = 636
 	// MaxConnections is the default as well: a config can only lower it.
-	MaxConnections       = 256
-	DefaultRatePerMinute = 600
+	MaxConnections = 256
+	// DefaultRatePerMinute keeps one application below what the tenant takes
+	// from the whole connector, 600 binds and 1,200 searches a minute. The
+	// gate also lets a minute's worth through at once, so that an application
+	// can reach twice this number in one minute.
+	DefaultRatePerMinute = 200
 	MaxRatePerMinute     = 6000
 )
 

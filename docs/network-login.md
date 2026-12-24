@@ -122,7 +122,7 @@ This is the opposite direction of the directory bridge, which lets Sigilen ask *
 | `connector_id` | required | The enrolled connector's id; anything else stops `run`. |
 | `tls.certificate_file`, `tls.key_file` | required | PEM files: the certificate with its chain, and its private key. |
 | `max_connections` | `256` | Open connections. It can only be lowered. |
-| `rate_per_minute` | `600` | Binds and calls to the tenant for searches, together, per minute for each application (at most 6000). More are answered `busy (51)`. |
+| `rate_per_minute` | `200` | Binds and calls to the tenant for searches, together, per minute for each application (at most 6000). A minute's worth may come at once. More are answered `busy (51)`. The tenant also limits the whole connector, to 600 binds and 1,200 search calls a minute, and each person to 30 binds a minute at one application. Raise the value only for an application that needs it: from 300 on, one application can use up the connector's binds, and the others are then refused. |
 
 The file holds no secret. Keep it writable by administrators only. Pass it with `run --ldap-config <path>` or `SIGILEN_LDAP_CONFIG`, then run `sigilen-agentd doctor --ldap-config <path>`.
 

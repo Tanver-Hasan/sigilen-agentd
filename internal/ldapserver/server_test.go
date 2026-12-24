@@ -29,6 +29,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/ldapserver/proto"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/ifkey"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/listener"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/netauthtest"
 )
 
@@ -1391,6 +1392,21 @@ func TestUnboundConnectionsEndSoon(t *testing.T) {
 	}
 }
 
+// With the defaults one application cannot use up what the tenant takes from
+// the connector in a minute, not even with the burst of an idle one.
+func TestDefaultRateLeavesTheConnectorRoom(t *testing.T) {
+	gate, at, n := listener.NewRateGate(DefaultRatePerMinute), time.Now(), 0
+	for range 60_000 {
+		if gate.Allow("app-1", at) {
+			n++
+		}
+		at = at.Add(time.Millisecond)
+	}
+	if n < 200 || n > 450 {
+		t.Errorf("%d calls in a minute; the connector has 600 binds", n)
+	}
+}
+
 func TestRateGate(t *testing.T) {
 	r := newRig(t, func(o *Options) { o.RatePerMinute = 3 })
 	r.serve()
@@ -1620,7 +1636,7 @@ func TestMakeCertificate(t *testing.T) {
 func TestConfig(t *testing.T) {
 	const good = `{"bind_address":"10.0.5.20","issuer":"https://login.example.com","connector_id":"c1","tls":{"certificate_file":"a","key_file":"b"}`
 	c, err := ParseConfig([]byte(good + "}"))
-	if err != nil || c.Addr().String() != "10.0.5.20:636" || c.MaxConnections != 256 || c.RatePerMinute != 600 {
+	if err != nil || c.Addr().String() != "10.0.5.20:636" || c.MaxConnections != 256 || c.RatePerMinute != 200 {
 		t.Fatalf("%+v, %v", c, err)
 	}
 	for _, more := range []string{`,"port":65536`, `,"max_connections":257`, `,"rate_per_minute":6001`, `,"rate_per_minute":-1`, `,"ciphers":[]`, `,"tls":{"key_file":""}`,
