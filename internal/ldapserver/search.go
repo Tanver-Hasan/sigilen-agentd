@@ -17,7 +17,36 @@ const (
 	maxEntries = 500
 	// flushAt is how many bytes of entries are gathered for one write.
 	flushAt = 32 << 10
+	// maxPagings bounds the paged searches with a size limit that one
+	// connection can have open. More make it forget the oldest.
+	maxPagings = 16
 )
+
+// paging is a paged search with a size limit that has more pages: the cookie
+// of its next page and how many entries the client already has.
+type paging struct {
+	cookie string
+	sent   int
+}
+
+// takePaging removes the paging that goes on with cookie, and reports whether
+// there was one. A cookie is good for one page only.
+func (n *conn) takePaging(cookie string) (sent int, ok bool) {
+	i := slices.IndexFunc(n.pagings, func(p paging) bool { return p.cookie == cookie })
+	if i < 0 {
+		return 0, false
+	}
+	sent = n.pagings[i].sent
+	n.pagings = slices.Delete(n.pagings, i, i+1)
+	return sent, true
+}
+
+func (n *conn) keepPaging(cookie string, sent int) {
+	if len(n.pagings) == maxPagings {
+		n.pagings = slices.Delete(n.pagings, 0, 1)
+	}
+	n.pagings = append(n.pagings, paging{cookie, sent})
+}
 
 // found is the end of a search.
 type found struct {
@@ -111,12 +140,15 @@ func (n *conn) doSearch(m *proto.Message) found {
 	if n.session.kind == netauth.LDAPUser && (ref.Kind != dn.User || q.Scope != proto.ScopeBase) {
 		return end(proto.InsufficientAccessRights, "own_entry_only")
 	}
-	most, paged := maxEntries, false
+	// left is how many entries the client's size limit still allows, which is
+	// for all pages of a search together (RFC 4511 section 4.5.1.4).
+	most, paged, left := maxEntries, false, int(q.SizeLimit)
 	if p := m.Paged; p != nil {
 		r.Cursor = string(p.Cookie)
 		switch {
 		case p.Size <= 0 && r.Cursor != "":
 			// The client gives the rest up. The cursor expires by itself.
+			n.takePaging(r.Cursor)
 			return found{code: proto.Success, cookie: []byte{}, reason: "paging_ended"}
 		case p.Size <= 0:
 			return end(proto.UnwillingToPerform, "page_size")
@@ -124,11 +156,23 @@ func (n *conn) doSearch(m *proto.Message) found {
 			return end(proto.UnwillingToPerform, "cookie")
 		}
 		most, paged = min(most, int(p.Size)), true
+		if sent, ok := n.takePaging(r.Cursor); ok {
+			if left -= sent; q.SizeLimit > 0 && left <= 0 { // the client lowered it
+				return found{code: proto.SizeLimitExceeded, cookie: []byte{}}
+			}
+		} else if left > 0 && r.Cursor != "" {
+			// Without the count the limit could not be kept.
+			return end(proto.UnwillingToPerform, "cookie")
+		}
 	}
-	if limit := int(q.SizeLimit); limit > 0 && limit <= most {
-		most, paged = limit, false
+	last := !paged
+	if q.SizeLimit > 0 && left <= most {
+		most, last = left, true
 	}
-	f := n.fill(m, r, want, most, paged)
+	f := n.fill(m, r, want, most, paged, last)
+	if q.SizeLimit > 0 && len(f.cookie) > 0 {
+		n.keepPaging(string(f.cookie), int(q.SizeLimit)-left+f.entries)
+	}
 	if m.Paged != nil && f.cookie == nil && (f.code == proto.Success || f.code == proto.SizeLimitExceeded) {
 		f.cookie = []byte{}
 	}
@@ -136,8 +180,9 @@ func (n *conn) doSearch(m *proto.Message) found {
 }
 
 // fill asks the tenant for the entries of one search or page, up to most,
-// and sends them. Nothing is asked twice.
-func (n *conn) fill(m *proto.Message, r netauth.LDAPSearchRequest, want selection, most int, paged bool) (f found) {
+// and sends them. last says that the client gets no entry after those.
+// Nothing is asked twice.
+func (n *conn) fill(m *proto.Message, r netauth.LDAPSearchRequest, want selection, most int, paged, last bool) (f found) {
 	limit, own := n.s.timeouts.search, false
 	if t := time.Duration(m.Search.TimeLimit) * time.Second; t > 0 && t < limit {
 		limit, own = t, true
@@ -193,11 +238,11 @@ func (n *conn) fill(m *proto.Message, r netauth.LDAPSearchRequest, want selectio
 		}
 		full, late := f.entries >= most, ctx.Err() != nil
 		switch {
+		case full && last:
+			return with(proto.SizeLimitExceeded, "")
 		case (full || late) && paged:
 			f.cookie = []byte(res.Next)
 			return with(proto.Success, "")
-		case full:
-			return with(proto.SizeLimitExceeded, "")
 		case late:
 			return with(proto.TimeLimitExceeded, "")
 		}

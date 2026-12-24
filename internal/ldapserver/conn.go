@@ -30,6 +30,8 @@ type conn struct {
 	// bindBy is when a connection without a session ends. No request moves
 	// it: only a bind that succeeds lifts it.
 	bindBy time.Time
+	// pagings belong to the session.
+	pagings []paging
 }
 
 // session is what a bind left behind.
@@ -197,7 +199,7 @@ func level(code proto.ResultCode) slog.Level {
 func (n *conn) bind(m *proto.Message) bool {
 	start := time.Now()
 	was := n.session
-	n.session = nil
+	n.session, n.pagings = nil, nil
 	code, reason, app, kind := n.decideBind(m)
 	if was != nil && n.session == nil {
 		n.bindBy = time.Now().Add(n.s.timeouts.unbound)

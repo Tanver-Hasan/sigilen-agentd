@@ -94,6 +94,9 @@ func TestInteropOpenLDAPTools(t *testing.T) {
 	run(0, []string{"supportedControl: 1.2.840.113556.1.4.319", "vendorName: Sigilen"}, "ldapsearch", "-H", url, "-x", "-D", serviceDN, "-y", secret, "-LLL", "-s", "base", "-b", "", "+")
 	run(0, []string{"uid: alice.canary"}, "ldapsearch", with(alice, "-LLL", "-s", "base", "-b", aliceDN, "uid")...)
 	run(4, []string{"Size limit exceeded"}, "ldapsearch", with(service, "-LLL", "-z", "2", "-b", peopleDN, "(objectClass=*)", "1.1")...)
+	if out := run(4, []string{"Size limit exceeded"}, "ldapsearch", with(service, "-z", "3", "-b", testBase, "-E", "pr=2/noprompt", "(objectClass=*)", "1.1")...); strings.Count(out, "\ndn: ") != 3 {
+		t.Error("a size limit of 3 with paging did not give 3 entries")
+	}
 
 	// Refused.
 	run(50, []string{"Insufficient access"}, "ldapsearch", with(alice, "-b", peopleDN, "(uid=bob)")...)

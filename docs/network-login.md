@@ -215,6 +215,7 @@ Filters may use `(attr=value)`, `(attr=*)`, `(attr=start*)`, `&`, `|` and `!`. A
 | Limit | Value |
 | --- | --- |
 | Entries without paging, and page size | 500 |
+| The application's own size limit | counts for all pages of a paged search together; when more entries remain, the search ends with `sizeLimitExceeded (4)` |
 | Time for one search or page | 10 s, or the application's lower limit |
 | Members in one group entry | 2,000. A larger group is refused with `adminLimitExceeded (11)` when `member` is asked for, and never cut short: an application could remove the missing people. Use `memberOf` instead. |
 | Filter | 32 terms, 6 levels, 256 bytes for each value |

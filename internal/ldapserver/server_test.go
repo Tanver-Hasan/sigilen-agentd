@@ -894,8 +894,92 @@ func TestPaging(t *testing.T) {
 	}
 }
 
-// The agent holds nothing between two pages: a page can come from another
-// run of the server.
+// The client's size limit is for the whole search, not for each page.
+func TestSizeLimitAcrossPages(t *testing.T) {
+	r := start(t)
+	r.many(20)
+	c := r.service()
+	next := func(c *ldap.Conn, limit int, size uint32, cookie []byte) (int, []byte, error) {
+		t.Helper()
+		q := page(size, cookie)
+		q.SizeLimit = limit
+		res, err := c.Search(q)
+		if err != nil { // the client library drops the controls
+			return len(dns(res)), nil, err
+		}
+		return len(res.Entries), cookieOf(t, res), err
+	}
+	for _, x := range []struct {
+		limit int
+		size  uint32
+		pages []int
+		code  proto.ResultCode
+	}{
+		{3, 2, []int{2, 1}, proto.SizeLimitExceeded},
+		{4, 2, []int{2, 2}, proto.SizeLimitExceeded},
+		{15, 6, []int{6, 6, 3}, proto.SizeLimitExceeded},
+		{20, 8, []int{8, 8, 4}, proto.Success}, // all fit
+		{21, 10, []int{10, 10}, proto.Success},
+	} {
+		what := fmt.Sprintf("limit %d, page %d", x.limit, x.size)
+		var got []int
+		var cookie []byte
+		for {
+			n, more, err := next(c, x.limit, x.size, cookie)
+			got = append(got, n)
+			if cookie = more; len(more) == 0 {
+				r.want(what, err, x.code)
+				break
+			}
+			r.want(what, err, proto.Success)
+		}
+		if !slices.Equal(got, x.pages) {
+			t.Errorf("%s: pages %v, want %v", what, got, x.pages)
+		}
+	}
+
+	// Two searches in turns are counted apart.
+	_, a, _ := next(c, 3, 2, nil)
+	_, b, _ := next(c, 5, 4, nil)
+	for limit, cookie := range map[int][]byte{3: a, 5: b} {
+		n, _, err := next(c, limit, 2, cookie)
+		r.want("in turns", err, proto.SizeLimitExceeded)
+		if n != 1 {
+			t.Errorf("limit %d: %d entries on the second page", limit, n)
+		}
+	}
+
+	// A limit that the pages before have used up already.
+	_, a, _ = next(c, 9, 4, nil)
+	calls := len(r.tenant.LDAPSearches())
+	n, _, err := next(c, 3, 4, a)
+	r.want("a limit lowered on the way", err, proto.SizeLimitExceeded)
+	if n != 0 || len(r.tenant.LDAPSearches()) != calls {
+		t.Errorf("%d entries, or the tenant was asked", n)
+	}
+
+	// A page whose count is not known is refused, not served without limit:
+	// after too many open searches, and after a new bind.
+	_, oldest, _ := next(c, 3, 2, nil)
+	for range maxPagings {
+		if _, _, err := next(c, 3, 2, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	calls = len(r.tenant.LDAPSearches())
+	_, _, err = next(c, 3, 2, oldest)
+	r.want("a forgotten search", err, proto.UnwillingToPerform)
+	if len(r.tenant.LDAPSearches()) != calls {
+		t.Error("the tenant was asked")
+	}
+	_, cookie, _ := next(c, 3, 2, nil)
+	r.want("bind", c.Bind(serviceDN, secretCanary), proto.Success)
+	_, _, err = next(c, 3, 2, cookie)
+	r.want("after a new bind", err, proto.UnwillingToPerform)
+}
+
+// Without a client size limit the agent holds nothing between two pages: a
+// page can come from another run of the server.
 func TestPagingSurvivesARestart(t *testing.T) {
 	r := start(t)
 	r.many(5)
