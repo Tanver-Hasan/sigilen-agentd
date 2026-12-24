@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -96,8 +97,16 @@ func TestLDAPInterfaceEndToEnd(t *testing.T) {
 	app := netauthtest.LDAPApp{ID: "la_1", BaseDN: "ou=jenkins,dc=example,dc=com", SourceAddresses: []string{"127.0.0.1"}, UserBind: "app_password", Enabled: true}
 	off := app
 	off.ID, off.BaseDN, off.Enabled = "la_2", "ou=other,dc=example,dc=com", false
+	client := []string{"--client-certificate-file", filepath.Join(dir, "client.crt"), "--client-key-file", filepath.Join(dir, "client.key")}
+	made, code, msg := ldapCmd(t, "cert", "make", "--name", "application.example.test", "--certificate-file", client[1], "--key-file", client[3])
+	if code != 0 {
+		t.Fatal(msg)
+	}
+	pinned := app
+	pinned.ID, pinned.BaseDN = "la_3", "ou=pinned,dc=example,dc=com"
+	pinned.ClientCertificate = field(t, made, "SHA-256 (base64url, as the Sigilen console writes it)")
 	tenant.Set(func(b *netauthtest.Behavior) {
-		b.LDAPApps, b.LDAPBind, b.LDAPSearch = []any{app, off}, directory.Bind, directory.Search
+		b.LDAPApps, b.LDAPBind, b.LDAPSearch = []any{app, off, pinned}, directory.Bind, directory.Search
 	})
 	cfgPath := filepath.Join(dir, "ldap.json")
 	raw, err := json.Marshal(map[string]any{"bind_address": "127.0.0.1", "port": freeTCPPort(t), "issuer": tenant.Issuer, "connector_id": "conn_1",
@@ -145,9 +154,9 @@ func TestLDAPInterfaceEndToEnd(t *testing.T) {
 
 	orig := stdinReader
 	defer func() { stdinReader = orig }()
-	test := func(password, dn string) (string, int, string) {
+	test := func(password, dn string, more ...string) (string, int, string) {
 		stdinReader = strings.NewReader(password + "\n")
-		return ldapCmd(t, "test", "--ldap-config", cfgPath, "--dn", dn, "--password-file", "-")
+		return ldapCmd(t, append([]string{"test", "--ldap-config", cfgPath, "--dn", dn, "--password-file", "-"}, more...)...)
 	}
 	const people = "ou=people,ou=jenkins,dc=example,dc=com"
 	for _, x := range [][2]string{{"canary-secret", "CN=service,ou=jenkins,dc=example,dc=com"}, {"canary-password", "uid=ALICE," + people}} {
@@ -158,6 +167,32 @@ func TestLDAPInterfaceEndToEnd(t *testing.T) {
 	if out, code, _ := test("wrong", "uid=alice,"+people); code != 1 || out != "bind: invalid_credentials (49)\n" {
 		t.Fatalf("wrong password: %d %q", code, out)
 	}
+	// An application that needs a client certificate.
+	const pinnedDN = "cn=service,ou=pinned,dc=example,dc=com"
+	if out, code, _ := test("canary-secret", pinnedDN); code != 1 || out != "bind: invalid_credentials (49)\n" {
+		t.Errorf("without the client certificate: %d %q", code, out)
+	}
+	if out, code, msg := test("canary-secret", pinnedDN, client...); code != 0 || !strings.Contains(out, "entries: 1\n") {
+		t.Errorf("with the client certificate: %d %q %q", code, out, msg)
+	}
+	binds := len(tenant.LDAPBinds())
+	if _, code, _ := test("canary-secret", pinnedDN, client[:2]...); code != 2 {
+		t.Errorf("a client certificate without its key: exit %d", code)
+	}
+	if _, code, msg := test("canary-secret", pinnedDN, client[0], client[1], client[2], filepath.Join(dir, "a.key")); code != 1 || !strings.Contains(msg, "client certificate: ") {
+		t.Errorf("another key: %d %q", code, msg)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(client[3], 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, code, msg := test("canary-secret", pinnedDN, client...); code != 1 || !strings.Contains(msg, "client certificate: ") {
+			t.Errorf("a key that others can read: %d %q", code, msg)
+		}
+	}
+	if len(tenant.LDAPBinds()) != binds {
+		t.Error("the tenant was asked")
+	}
 	snap := reg.Snapshot()
 	text := func() string {
 		var b bytes.Buffer
@@ -165,8 +200,8 @@ func TestLDAPInterfaceEndToEnd(t *testing.T) {
 		writeStatusText(&b, &snap, time.Now())
 		return b.String()
 	}
-	for _, want := range []string{"ldap          ok ", "1 of 2 listed application(s) served", "ldap app      -           la_2 is not served (disabled)", "(89 days)",
-		"binds: invalid_credentials 1, success 2", "ldap key      ok          kid " + login.ring.SigningKID()} {
+	for _, want := range []string{"ldap          ok ", "2 of 3 listed application(s) served", "ldap app      -           la_2 is not served (disabled)", "(89 days)",
+		"binds: invalid_credentials 2, success 3", "ldap key      ok          kid " + login.ring.SigningKID()} {
 		if got := text(); !strings.Contains(got, want) {
 			t.Errorf("status lacks %q:\n%s", want, got)
 		}

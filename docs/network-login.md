@@ -232,6 +232,8 @@ sigilen-agentd ldap test --ldap-config <path> --dn "cn=service,ou=jenkins,dc=exa
 
 It binds at the running agent as the application would, reads one entry, and prints both results. This is a real sign-in: a wrong password counts. The agent answers only when this host's own address is one of the application's source addresses in the console.
 
+For an application with a client certificate in the console, add `--client-certificate-file <path> --client-key-file <path>`. The key file must be private to its owner; the command refuses it otherwise.
+
 From the application's host, with the OpenLDAP tools (the password in a file without a line break at the end):
 
 ```sh

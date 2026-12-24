@@ -81,7 +81,7 @@ func startLDAP(ctx context.Context, configPath, connectorID string, keys *interf
 	}}, nil
 }
 
-const ldapUsage = `usage: sigilen-agentd ldap test --dn <dn> [--password-file <path|->] [--ldap-config <path>]
+const ldapUsage = `usage: sigilen-agentd ldap test --dn <dn> [--password-file <path|->] [--ldap-config <path>] [--client-certificate-file <path> --client-key-file <path>]
        sigilen-agentd ldap cert make --name <dns name> [--ldap-config <path> | --certificate-file <path> --key-file <path>] [--state <path>]
        sigilen-agentd ldap cert show [--ldap-config <path> | --certificate-file <path>] [--state <path>]`
 
@@ -112,11 +112,16 @@ func cmdLDAPTest(args []string, out io.Writer) error {
 	configPath := fs.String("ldap-config", os.Getenv(ldapserver.EnvConfig), "LDAP interface config file (for the listener's address and certificate)")
 	name := fs.String("dn", "", "the DN to bind as: the application's service account or a person below its base DN")
 	passwordFile := fs.String("password-file", "", "read the password from this file; - reads standard input (default: prompt on the terminal)")
+	clientCert := fs.String("client-certificate-file", "", "client certificate to present (PEM), for an application that needs one; with --client-key-file")
+	clientKey := fs.String("client-key-file", "", "key of the client certificate (PEM), private to its owner")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 || *configPath == "" || *name == "" {
 		return &exitError{code: 2, msg: "--dn and --ldap-config (or " + ldapserver.EnvConfig + ") are required; the password is never an argument"}
+	}
+	if (*clientCert == "") != (*clientKey == "") {
+		return &exitError{code: 2, msg: "give both --client-certificate-file and --client-key-file, or neither"}
 	}
 	cfg, err := ldapserver.LoadConfig(*configPath)
 	if err != nil {
@@ -125,6 +130,13 @@ func cmdLDAPTest(args []string, out io.Writer) error {
 	trust, err := ldapTestTLS(cfg.TLS.CertificateFile)
 	if err != nil {
 		return err
+	}
+	if *clientCert != "" {
+		pair, err := ldapserver.LoadCertificate(ldapserver.TLSConfig{CertificateFile: *clientCert, KeyFile: *clientKey})
+		if err != nil {
+			return fmt.Errorf("client certificate: %w", err)
+		}
+		trust.Certificates = []tls.Certificate{*pair}
 	}
 	fmt.Fprintln(os.Stderr, ldapTestWarning)
 	password, err := readRadiusSecretLine("password-file", *passwordFile, "Password: ")

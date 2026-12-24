@@ -690,11 +690,11 @@ All of them take `--state`. **`radius test` is a real sign-in, so a wrong passwo
 
 | Command | Flags | What it does |
 | --- | --- | --- |
-| `ldap test` | `--dn <DN>` (required), `--password-file <path\|->`, `--ldap-config <path>` | Binds at the running agent's LDAP interface as an application would, reads one entry, and prints `bind:` and `search:` with the LDAP result. |
+| `ldap test` | `--dn <DN>` (required), `--password-file <path\|->`, `--ldap-config <path>`, `--client-certificate-file <path>` with `--client-key-file <path>` | Binds at the running agent's LDAP interface as an application would, reads one entry, and prints `bind:` and `search:` with the LDAP result. |
 | `ldap cert make` | `--name <DNS name>` (required), `--certificate-file <path>` with `--key-file <path>`, `--ldap-config <path>`, `--state <path>` | Makes a P-256 key and a self-signed certificate, valid 90 days, for trials, and prints its SHA-256. It never replaces a file. |
 | `ldap cert show` | `--certificate-file <path>`, `--ldap-config <path>`, `--state <path>` | Prints the certificate's dates and SHA-256. |
 
-**`ldap test` is a real sign-in.** Without `--password-file` it prompts without echo. The agent answers it only when this host's address is one of the application's source addresses in the console. It exits 0 only when the bind and the search succeed. The certificate commands use the files named by the flags, else those in the LDAP config, else `ldap.crt` and `ldap.key` beside the state file.
+**`ldap test` is a real sign-in.** Without `--password-file` it prompts without echo. The agent answers it only when this host's address is one of the application's source addresses in the console. It exits 0 only when the bind and the search succeed. For an application with a client certificate in the console, give that certificate and its key (PEM; the key file must be private to its owner): without them the bind is refused with `invalid_credentials (49)`. The certificate commands use the files named by the flags, else those in the LDAP config, else `ldap.crt` and `ldap.key` beside the state file.
 
 ### config show
 
