@@ -120,6 +120,9 @@ func TestNoUpstreamNameInHelp(t *testing.T) {
 		"radius client remove": func() { _ = cmdRadius([]string{"client", "remove", "-help"}, &out) },
 		"radius test":          func() { _ = cmdRadius([]string{"test", "-help"}, &out) },
 		"radius key show":      func() { _ = cmdRadius([]string{"key", "show", "-help"}, &out) },
+		"ldap test":            func() { _ = cmdLDAP([]string{"test", "-help"}, &out) },
+		"ldap cert make":       func() { _ = cmdLDAP([]string{"cert", "make", "-help"}, &out) },
+		"ldap cert show":       func() { _ = cmdLDAP([]string{"cert", "show", "-help"}, &out) },
 		"config show":          func() { _ = cmdConfig([]string{"show", "-help"}, &out) },
 	}
 	for name, run := range commands {
@@ -143,7 +146,8 @@ func TestNoUpstreamNameInStatusOutput(t *testing.T) {
 	snap := reg.Snapshot()
 	every := []string{status.ReasonTunnelStopped, status.ReasonTunnelNotRunning, status.ReasonTunnelNotReady,
 		status.ReasonTunnelReadinessUnknown, status.ReasonHeartbeatFailing, status.ReasonRoutesFailClosed,
-		status.ReasonLDAPUnreachable, status.ReasonJWKSUnavailable, status.ReasonClockSkew, status.ReasonRadiusNotServing}
+		status.ReasonLDAPUnreachable, status.ReasonJWKSUnavailable, status.ReasonClockSkew, status.ReasonRadiusNotServing,
+		status.ReasonLDAPNotServing, status.ReasonLDAPCertificateExpiring, status.ReasonLDAPCertificateReload}
 	snap.Overall.Reasons = every
 	var text bytes.Buffer
 	writeStatusText(&text, &snap, time.Now())

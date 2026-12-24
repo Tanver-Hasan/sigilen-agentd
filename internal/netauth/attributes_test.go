@@ -22,7 +22,7 @@ func (r raw) MarshalJSON() ([]byte, error) { return []byte(r), nil }
 func verify(t *testing.T, permits netauth.Permits, claims map[string]any) (*netauth.Decision, string) {
 	t.Helper()
 	all := map[string]any{"iss": vecIssuer, "aud": "urn:sigilen:connector:" + vecConnector, "iat": vecTime, "exp": vecTime + 60, "jti": "j",
-		"req_jti": vecReqJTI, "request_id": vecRequestID, "device_id": vecDevice, "wire": "1.1"}
+		"req_jti": vecReqJTI, "request_id": vecRequestID, "device_id": vecDevice, "wire": "1.2"}
 	maps.Copy(all, claims)
 	c, _ := vectorClient(t, vecTime)
 	d, err := c.VerifyDecision(context.Background(), netauthtest.Sign(netauthtest.FixedKey(netauthtest.TenantScalar), netauth.TypeDecision, all),
@@ -237,7 +237,7 @@ func TestNoFallbackToAnOlderTenant(t *testing.T) {
 	if _, err := c.Decide(context.Background(), ask("pw")); netauth.Reason(err) != "bad_request" {
 		t.Error(err)
 	}
-	if got := tenant.Wires(); !slices.Equal(got, []string{"1.1", "1.1"}) {
+	if got := tenant.Wires(); !slices.Equal(got, []string{"1.2", "1.2"}) {
 		t.Errorf("formats sent: %v", got)
 	}
 }

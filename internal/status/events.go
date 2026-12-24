@@ -74,6 +74,16 @@ var allowedEventFields = map[string]bool{
 	"device_id": true,
 	"mfa":       true,
 	"prompt":    true,
+	// Binds and searches at the LDAP interface: the tenant's id of the
+	// application, the search's scope, the TLS version and counts. Never a
+	// DN, a uid, a filter, an attribute, a session, a cursor, a certificate
+	// subject or an address.
+	"app_id":      true,
+	"scope":       true,
+	"tls_version": true,
+	"entries":     true,
+	"calls":       true,
+	"nodes":       true,
 }
 
 // AllowedEventField reports whether key may be stored in an Event's Fields.

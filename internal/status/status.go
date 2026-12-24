@@ -24,8 +24,9 @@
 //	agent.control_plane_host          host[:port] of the control plane URL only
 //	agent.state_path                  path of the state file (path only)
 //	agent.stuck_loops                 names of loops that have not ticked within LivenessFactor x their
-//	                                  interval ("supervisor", "heartbeat", "route_sync", and "radius_devices"
-//	                                  with a RADIUS config); [] when alive
+//	                                  interval ("supervisor", "heartbeat", "route_sync", "radius_devices" with
+//	                                  a RADIUS config, "ldap_applications" and "ldap_certificate" with an
+//	                                  LDAP interface config); [] when alive
 //	control_plane.last_heartbeat_attempt_at   null until the first attempt
 //	control_plane.last_heartbeat_success_at   null until the first success
 //	control_plane.last_http_status    last HTTP status, 0 when no response
@@ -135,6 +136,24 @@
 //	radius.interface_key              the key that signs requests to the tenant, with the fields of
 //	                                  bridge.response_key
 //
+//	ldap.enabled, ldap.listen         true with an LDAP interface config (off by default); its listen address.
+//	                                  This is the interface that applications sign in to; the connection
+//	                                  to the customer's own directory is in bridge
+//	ldap.listening                    the listener is up; it closes when its certificate expires
+//	ldap.serving                      the tenant confirmed the list of applications recently enough and at
+//	                                  least one of them is served
+//	ldap.list_confirmed_at, ldap.list_error_kind   as for radius
+//	ldap.apps_listed, ldap.apps_served, ldap.apps_invalid
+//	                                  applications in the list; those served; entries this agent could not use
+//	ldap.not_served                   {"<application id>": "disabled" | "no_source_address" | "invalid"}
+//	ldap.certificate.not_after        end of the certificate in use; null when none is loaded
+//	ldap.certificate.error_kind       why the certificate files cannot be used now, "" when they can
+//	ldap.connections                  open connections
+//	ldap.binds_by_result, ldap.searches_by_result   {"<LDAP result code name>": n}
+//	ldap.refused_by_reason            {"<reason code>": n}: connections closed without a bind being possible
+//	ldap.last_bind_at                 the last successful bind
+//	ldap.interface_key                as radius.interface_key; both interfaces use one key
+//
 // The instrumentation is fixed-size (metrics.go): rings allocated once
 // (credential-check latencies, heartbeat round trips), counters and gauges.
 // It holds durations, times, counts and result codes, never a login, DN,
@@ -159,6 +178,9 @@
 //	route_proxy_not_forwarding  route_proxy.enabled and not (route_proxy.enforcing and
 //	                          route_proxy.allowing): the proxy is not serving, or refuses every request
 //	radius_not_serving        radius.enabled and not (radius.listening and radius.serving)
+//	ldap_not_serving          ldap.enabled and not (ldap.listening and ldap.serving)
+//	ldap_certificate_expiring ldap.enabled and the certificate in use ends within CertificateWarning
+//	ldap_certificate_reload_failed  ldap.enabled and ldap.certificate.error_kind is set
 //	ldap_unreachable          bridge.enabled and bridge.ldap_reachable is false
 //	jwks_unavailable          bridge.enabled and bridge.jwks.last_fetch_ok is false
 //	clock_skew                |control_plane.clock_skew_seconds| > MaxClockSkewSeconds (the bridge's
@@ -210,6 +232,11 @@ const (
 	ReasonClockSkew               = "clock_skew"
 	ReasonRouteProxyNotForwarding = "route_proxy_not_forwarding"
 	ReasonRadiusNotServing        = "radius_not_serving"
+	// These are about the interface applications sign in to;
+	// ReasonLDAPUnreachable is about the customer's directory.
+	ReasonLDAPNotServing          = "ldap_not_serving"
+	ReasonLDAPCertificateExpiring = "ldap_certificate_expiring"
+	ReasonLDAPCertificateReload   = "ldap_certificate_reload_failed"
 )
 
 // HeartbeatFailureThreshold is how many consecutive failed heartbeats (one
@@ -244,6 +271,7 @@ type Snapshot struct {
 	Bridge       Bridge       `json:"bridge"`
 	RouteProxy   RouteProxy   `json:"route_proxy"`
 	Radius       Radius       `json:"radius"`
+	LDAP         LDAP         `json:"ldap"`
 }
 
 // Overall is the summary state and the reason codes behind it.
@@ -493,6 +521,9 @@ type Registry struct {
 	routeProxyList func() RouteProxyList
 	radius         Radius
 	radiusList     func() (serving bool, confirmedAt time.Time)
+	ldap           LDAP
+	ldapList       func() (fresh bool, confirmedAt time.Time)
+	interfaceKey   ResponseKey
 	cursorGauge    func() int
 	loops          map[string]*loopState
 
@@ -531,6 +562,7 @@ func New(cfg Config) *Registry {
 		routes:     Routes{CountByKind: emptyKinds()},
 		routeProxy: RouteProxy{Requests: RouteProxyRequests{RefusedByReason: map[string]uint64{}}},
 		radius:     newRadius(),
+		ldap:       newLDAP(),
 		tunnel:     Tunnel{State: TunnelStarting},
 		bridge: Bridge{Requests: Requests{DeniedByReason: map[string]uint64{}}, Authentications: Authentications{ByResult: map[string]uint64{}},
 			Lockout: Lockout{Policy: "unknown"}},
@@ -841,8 +873,15 @@ func (r *Registry) Snapshot() Snapshot {
 	gauge, inFlight, throttled := r.cursorGauge, r.inFlightGauge, r.throttledGauge
 	proxyList := r.routeProxyList
 	s.RouteProxy = copyRouteProxy(r.routeProxy)
-	s.Radius = copyRadius(r.radius)
-	radiusList := r.radiusList
+	s.Radius, s.LDAP = r.radius, r.ldap
+	if s.Radius.Enabled {
+		s.Radius.InterfaceKey = r.interfaceKey
+	}
+	if s.LDAP.Enabled {
+		s.LDAP.InterfaceKey = r.interfaceKey
+	}
+	s.Radius, s.LDAP = copyRadius(s.Radius), copyLDAP(s.LDAP)
+	radiusList, ldapList := r.radiusList, r.ldapList
 	r.mu.Unlock()
 
 	s.Bridge.Authentications.Latency = Percentiles(lat)
@@ -871,6 +910,14 @@ func (r *Registry) Snapshot() Snapshot {
 		if !at.IsZero() {
 			at = at.UTC()
 			s.Radius.ListConfirmedAt = &at
+		}
+	}
+	if ldapList != nil {
+		fresh, at := ldapList()
+		s.LDAP.Serving = fresh && s.LDAP.AppsServed > 0
+		if !at.IsZero() {
+			at = at.UTC()
+			s.LDAP.ListConfirmedAt = &at
 		}
 	}
 	s.Agent.UptimeSeconds = int64(now.Sub(s.Agent.StartedAt) / time.Second)
@@ -918,6 +965,7 @@ func evaluate(s *Snapshot, heartbeatEverOK bool) Overall {
 	if s.Radius.Enabled && (!s.Radius.Listening || !s.Radius.Serving) {
 		degraded = append(degraded, ReasonRadiusNotServing)
 	}
+	degraded = append(degraded, s.LDAP.reasons(s.GeneratedAt)...)
 	if s.Bridge.Enabled {
 		if s.Bridge.LDAPReachable != nil && !*s.Bridge.LDAPReachable {
 			degraded = append(degraded, ReasonLDAPUnreachable)

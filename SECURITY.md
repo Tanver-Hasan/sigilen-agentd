@@ -30,7 +30,11 @@ The agent keeps its secrets (transport credential and agent credential in the st
 
 ## The RADIUS interface
 
-The RADIUS interface (preview) is off by default. It is the agent's only listener that is not limited to loopback addresses, and the only part that uses MD5, because the RADIUS protocol does (RFC 2865 and RFC 3579). Both are recorded decisions of 23 December 2026. MD5 protects the path between a network device and the agent only as far as the shared secret is random and that path is trusted, so keep it on a management network. Sign-in decisions never rest on MD5 alone: they are made by the tenant, signed with ES256, and verified for exactly the request that was sent. See [THREAT-MODEL.md](THREAT-MODEL.md) T17.
+The RADIUS interface (preview) is off by default. It is one of the agent's two listeners that are not limited to loopback addresses (the other is the LDAP interface), and the only part that uses MD5, because the RADIUS protocol does (RFC 2865 and RFC 3579). Both exceptions are recorded decisions of 23 December 2026. MD5 protects the path between a network device and the agent only as far as the shared secret is random and that path is trusted, so keep it on a management network. Sign-in decisions never rest on MD5 alone: they are made by the tenant, signed with ES256, and verified for exactly the request that was sent. See [THREAT-MODEL.md](THREAT-MODEL.md) T17.
+
+## The LDAP interface
+
+The LDAP interface (preview) is off by default. It listens on the one customer-network address that its config names (recorded decision of 23 December 2026) and speaks LDAP over TLS only, version 1.2 or later, with the cipher suites the Go standard library chooses. A connection from an address that your tenant does not list for an enabled application is closed before the TLS handshake. Sign-ins and searches are answered by the tenant, signed with ES256, and verified for exactly the request that was sent; the agent keeps no copy of the directory and no earlier answer. Applications must check the agent's certificate, or a false server could receive passwords. The certificate's private key stays on the host in a file that only the agent's account may read. A certificate made by `ldap cert make` is for trials. See [THREAT-MODEL.md](THREAT-MODEL.md) T18.
 
 ## Verifying what you run
 

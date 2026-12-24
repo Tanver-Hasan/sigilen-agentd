@@ -199,11 +199,17 @@ func decideBody(requestID string, r Request, permits Permits) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return withPassword(head, r.Password), nil
+}
+
+// withPassword adds the member password to head, a JSON object that is not
+// empty.
+func withPassword(head, password []byte) []byte {
 	const member = `,"password":"`
 	// An octet takes at most six ("\u00xx"), so this never reallocates.
-	body := make([]byte, 0, len(head)+len(member)+6*len(r.Password)+2)
+	body := make([]byte, 0, len(head)+len(member)+6*len(password)+2)
 	body = append(append(body, head[:len(head)-1]...), member...)
-	for _, b := range r.Password {
+	for _, b := range password {
 		switch {
 		case b == '"' || b == '\\':
 			body = append(body, '\\', b)
@@ -213,7 +219,7 @@ func decideBody(requestID string, r Request, permits Permits) ([]byte, error) {
 			body = append(body, b)
 		}
 	}
-	return append(body, `"}`...), nil
+	return append(body, `"}`...)
 }
 
 // post signs and sends one request and decodes the JSON answer into out. It

@@ -18,6 +18,11 @@ const (
 	// LoopRadiusDevices refreshes the RADIUS device list; registered only
 	// with a RADIUS config.
 	LoopRadiusDevices = "radius_devices"
+	// LoopLDAPApplications refreshes the list of LDAP applications,
+	// LoopLDAPCertificate reads the listener's certificate again; registered
+	// only with an LDAP interface config.
+	LoopLDAPApplications = "ldap_applications"
+	LoopLDAPCertificate  = "ldap_certificate"
 )
 
 type loopState struct {

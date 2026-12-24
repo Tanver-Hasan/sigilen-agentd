@@ -1,5 +1,5 @@
 // Package netauthtest is an in-process Sigilen tenant for tests of network
-// login. It implements wire format 1.1 strictly: it refuses a request token
+// login. It implements wire format 1.2 strictly: it refuses a request token
 // or a body that breaks any rule, spends every jti once, and signs its
 // answers with its own key, published at /.well-known/jwks.json. Its limits
 // are literals on purpose: a changed constant in the agent must not change
@@ -199,7 +199,7 @@ type ConfigBody struct {
 }
 
 func (c *ConfigBody) valid() bool {
-	if c.Wire != "1.1" || !c.Permits.valid() || c.NotServed == nil || len(c.NotServed) > 200 {
+	if c.Wire != "1.2" || !c.Permits.valid() || c.NotServed == nil || len(c.NotServed) > 200 {
 		return false
 	}
 	for id, reason := range c.NotServed {
@@ -211,7 +211,7 @@ func (c *ConfigBody) valid() bool {
 }
 
 func (b *Body) valid() bool {
-	if b.Wire != "1.1" || !b.Permits.valid() || !uuid.MatchString(b.RequestID) || b.DeviceID == "" || b.Username == "" || len(b.Username) > 256 {
+	if b.Wire != "1.2" || !b.Permits.valid() || !uuid.MatchString(b.RequestID) || b.DeviceID == "" || b.Username == "" || len(b.Username) > 256 {
 		return false
 	}
 	if b.State == nil && b.Password == "" || len(b.Password) > 128 {
@@ -241,8 +241,8 @@ type Behavior struct {
 	Off bool
 	// Down drops every connection without an answer.
 	Down bool
-	// Old makes it a tenant that knows only wire format 1.0: it answers 400
-	// to every body of another format.
+	// Old makes it a tenant from before wire format 1.2: it answers 400 to
+	// every body of that format, and 404 on the LDAP routes.
 	Old bool
 	// Status, when set, answers every route with this status.
 	Status  int
@@ -259,6 +259,22 @@ type Behavior struct {
 	EditToken func(string) string
 	// Hold, when not nil, blocks every decide until it is closed.
 	Hold chan struct{}
+
+	// LDAPApps is the list of applications: LDAPApp values, or anything
+	// else for a faulty entry.
+	LDAPApps []any
+	// LDAPBind returns the claims that say what a bind's answer is. Nil
+	// denies.
+	LDAPBind func(LDAPBindBody) map[string]any
+	// LDAPSearch answers one call of a search. Nil ends the session.
+	LDAPSearch func(LDAPSearchBody) LDAPPage
+	// LDAPStatus and LDAPDown are Status and Down for binds and searches
+	// only. LDAPHold, when not nil, blocks them until it is closed.
+	LDAPStatus int
+	LDAPDown   bool
+	LDAPHold   chan struct{}
+	// EditEntries changes the entries text after it was signed.
+	EditEntries func(string) string
 }
 
 // Tenant is the fake tenant.
@@ -275,6 +291,7 @@ type Tenant struct {
 	failures []string
 	bodies   []Body
 	configs  []ConfigBody
+	ldap     ldapSeen
 	wires    []string
 	tokens   []string
 }
@@ -375,7 +392,19 @@ func (f *Tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(b.Status)
 		return
 	}
-	member, claims, err := f.answer(r, b)
+	if strings.HasPrefix(r.URL.Path, "/netauth/v1/ldap/") {
+		switch asks := r.URL.Path != "/netauth/v1/ldap/config"; {
+		case asks && b.LDAPDown:
+			panic(http.ErrAbortHandler)
+		case b.Old:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case asks && b.LDAPStatus != 0:
+			w.WriteHeader(b.LDAPStatus)
+			return
+		}
+	}
+	a, err := f.answer(r, b)
 	if err != nil {
 		f.mu.Lock()
 		f.failures = append(f.failures, err.Error())
@@ -390,23 +419,30 @@ func (f *Tenant) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.Edit != nil {
-		b.Edit(claims)
+		b.Edit(a.claims)
 	}
-	typ, key := "sigilen-netauth-"+member+"+jwt", f.Key
+	typ, key := a.typ, f.Key
 	if b.Typ != "" {
 		typ = b.Typ
 	}
 	if b.Key != nil {
 		key = b.Key
 	}
-	token := Sign(key, typ, claims)
+	token := Sign(key, typ, a.claims)
 	if b.EditToken != nil {
 		token = b.EditToken(token)
 	}
 	f.mu.Lock()
 	f.tokens = append(f.tokens, token)
 	f.mu.Unlock()
-	_ = json.NewEncoder(w).Encode(map[string]string{member: token})
+	out := map[string]string{a.member: token}
+	if a.entries != nil {
+		out["entries"] = *a.entries
+		if b.EditEntries != nil {
+			out["entries"] = b.EditEntries(*a.entries)
+		}
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // errInvalid is a signed request with a body outside the format: 400.
@@ -414,17 +450,30 @@ var errInvalid = errors.New("invalid body")
 
 var uuid = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-func (f *Tenant) answer(r *http.Request, b Behavior) (member string, claims map[string]any, err error) {
+// answer is what the tenant signs and the member of the response that
+// carries it. entries goes beside it, unsigned.
+type answer struct {
+	member, typ string
+	claims      map[string]any
+	entries     *string
+}
+
+const (
+	typDecision = "sigilen-netauth-decision+jwt"
+	typConfig   = "sigilen-netauth-config+jwt"
+)
+
+func (f *Tenant) answer(r *http.Request, b Behavior) (a *answer, err error) {
 	if r.Method != http.MethodPost || r.URL.RawQuery != "" || r.URL.ForceQuery || r.Header.Get("Content-Type") != "application/json" {
-		return "", nil, errors.New("method, query or content type")
+		return nil, errors.New("method, query or content type")
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 16385))
 	if err != nil || len(body) > 16384 {
-		return "", nil, errors.New("body size")
+		return nil, errors.New("body size")
 	}
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "NetAuth ")
 	if !ok {
-		return "", nil, errors.New("authorization scheme")
+		return nil, errors.New("authorization scheme")
 	}
 	now := time.Now()
 	f.mu.Lock()
@@ -433,14 +482,14 @@ func (f *Tenant) answer(r *http.Request, b Behavior) (member string, claims map[
 	f.mu.Unlock()
 	c, err := VerifyRequest(token, keys, f.Issuer, f.Connector, r.URL.Path, body, now)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	f.mu.Lock()
 	used := f.seen[c.Jti]
 	f.seen[c.Jti] = true
 	f.mu.Unlock()
 	if used {
-		return "", nil, errors.New("jti reused")
+		return nil, errors.New("jti reused")
 	}
 	var version struct {
 		Wire string `json:"wire"`
@@ -450,24 +499,24 @@ func (f *Tenant) answer(r *http.Request, b Behavior) (member string, claims map[
 	f.wires = append(f.wires, version.Wire)
 	f.mu.Unlock()
 	if b.Old {
-		return "", nil, errInvalid // the agent has no 1.0 body to send
+		return nil, errInvalid // the agent has no older body to send
 	}
-	claims = map[string]any{"wire": "1.1", "iss": f.Issuer, "aud": c.Iss, "iat": now.Unix(), "exp": now.Unix() + 60, "jti": rand.Text(), "req_jti": c.Jti}
+	claims := map[string]any{"wire": "1.2", "iss": f.Issuer, "aud": c.Iss, "iat": now.Unix(), "exp": now.Unix() + 60, "jti": rand.Text(), "req_jti": c.Jti}
 	switch r.URL.Path {
 	case "/netauth/v1/config":
 		var in ConfigBody
 		if err := strict(body, &in); err != nil || !in.valid() {
-			return "", nil, errInvalid
+			return nil, errInvalid
 		}
 		claims["devices"] = append([]Device{}, b.Devices...)
 		f.mu.Lock()
 		f.configs = append(f.configs, in)
 		f.mu.Unlock()
-		return "config", claims, nil
+		return &answer{"config", typConfig, claims, nil}, nil
 	case "/netauth/v1/radius/decide":
 		var in Body
 		if err := strict(body, &in); err != nil || !in.valid() {
-			return "", nil, errInvalid
+			return nil, errInvalid
 		}
 		f.mu.Lock()
 		f.bodies = append(f.bodies, in)
@@ -481,9 +530,9 @@ func (f *Tenant) answer(r *http.Request, b Behavior) (member string, claims map[
 			what = b.Decide(in)
 		}
 		maps.Copy(claims, what)
-		return "decision", claims, nil
+		return &answer{"decision", typDecision, claims, nil}, nil
 	}
-	return "", nil, errors.New("no such route")
+	return f.answerLDAP(r.URL.Path, body, claims, b)
 }
 
 func tooLong(s *string) bool { return s != nil && (*s == "" || utf8.RuneCountInString(*s) > 64) }

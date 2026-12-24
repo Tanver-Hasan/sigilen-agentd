@@ -39,8 +39,9 @@
 //
 // # Exception to the loopback rule
 //
-// This is the only listener of the agent that may bind a non-loopback
-// address (owner decision, 23 December 2026). The config must name the exact
+// This is one of the two listeners of the agent that may bind a non-loopback
+// address (owner decision, 23 December 2026); the other is package
+// ldapserver. The config must name the exact
 // address; an unspecified one needs allow_all_interfaces.
 //
 // # Secrets
@@ -53,19 +54,14 @@
 package radius
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
-	"os"
-	"regexp"
 	"time"
 
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/listener"
 )
 
 // Defaults and limits of the config.
@@ -75,7 +71,6 @@ const (
 	MaxWorkers           = 256
 	DefaultRatePerMinute = 300
 	MaxRatePerMinute     = 6000
-	maxConfigBytes       = 64 << 10
 )
 
 // EnvConfig names the config file when --radius-config is not given.
@@ -108,21 +103,11 @@ type Config struct {
 	addr netip.AddrPort
 }
 
-var connectorIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
 // LoadConfig reads and validates a config file.
 func LoadConfig(path string) (*Config, error) {
-	f, err := os.Open(path)
+	raw, err := listener.ReadConfig(path)
 	if err != nil {
 		return nil, err
-	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, maxConfigBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxConfigBytes {
-		return nil, errors.New("file is too large")
 	}
 	return ParseConfig(raw)
 }
@@ -130,58 +115,30 @@ func LoadConfig(path string) (*Config, error) {
 // ParseConfig validates a config and fills its defaults.
 func ParseConfig(raw []byte) (*Config, error) {
 	var c Config
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w", err)
+	if err := listener.DecodeConfig(raw, &c); err != nil {
+		return nil, err
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("invalid JSON: data after the object")
-	}
-	if c.BindAddress == "" {
-		return nil, errors.New("bind_address is required: name the exact address of this host that the devices use")
-	}
-	ip, err := netip.ParseAddr(c.BindAddress)
+	ip, err := listener.BindAddress(c.BindAddress, c.AllowAllInterfaces)
 	if err != nil {
-		return nil, fmt.Errorf("bind_address %q must be an IP address", c.BindAddress)
-	}
-	ip = ip.Unmap()
-	if ip.IsUnspecified() && !c.AllowAllInterfaces {
-		return nil, errors.New("bind_address is every interface of this host: name one address, or set allow_all_interfaces to true")
-	}
-	if ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return nil, fmt.Errorf("bind_address %q must be an address of this host", c.BindAddress)
-	}
-	if err := inRange("port", &c.Port, DefaultPort, 65535); err != nil {
 		return nil, err
 	}
-	if err := inRange("workers", &c.Workers, DefaultWorkers, MaxWorkers); err != nil {
+	if err := listener.InRange("port", &c.Port, DefaultPort, 65535); err != nil {
 		return nil, err
 	}
-	if err := inRange("rate_per_minute", &c.RatePerMinute, DefaultRatePerMinute, MaxRatePerMinute); err != nil {
+	if err := listener.InRange("workers", &c.Workers, DefaultWorkers, MaxWorkers); err != nil {
 		return nil, err
 	}
-	if err := netauth.CheckIssuer(c.Issuer); err != nil {
+	if err := listener.InRange("rate_per_minute", &c.RatePerMinute, DefaultRatePerMinute, MaxRatePerMinute); err != nil {
 		return nil, err
 	}
-	if !connectorIDPattern.MatchString(c.ConnectorID) {
-		return nil, errors.New("connector_id is missing or not a connector id")
+	if err := listener.CheckTenant(c.Issuer, c.ConnectorID); err != nil {
+		return nil, err
 	}
 	if c.ReturnedAttributes, err = c.ReturnedAttributes.Normalize(); err != nil {
 		return nil, fmt.Errorf("returned_attributes: %w", err)
 	}
 	c.addr = netip.AddrPortFrom(ip, uint16(c.Port))
 	return &c, nil
-}
-
-func inRange(name string, v *int, def, most int) error {
-	if *v == 0 {
-		*v = def
-	}
-	if *v < 1 || *v > most {
-		return fmt.Errorf("%s must be between 1 and %d", name, most)
-	}
-	return nil
 }
 
 // Addr is the address to listen on.

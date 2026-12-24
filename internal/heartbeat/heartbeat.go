@@ -53,6 +53,11 @@
 // Why a device is not served goes to the tenant, not here (package netauth).
 // A control plane that does not know the member ignores it.
 //
+// health.ldap is the LDAP interface's state: {"enabled", "listening",
+// "serving"} (booleans), {"apps_listed", "apps_served"} (0 to 50) and
+// "certificate_days_left" (0 to 825, left out when no certificate is
+// loaded). A control plane that does not know the member ignores it.
+//
 // The response is 200 {"ok": true, "health": "stored" | "rejected" | "absent",
 // "version_status": {"state", "minimum", "latest"},
 // "bridge_response_keys": "stored" | "unchanged" | "rejected" | "absent" | "cleared",
@@ -159,6 +164,7 @@ type Health struct {
 	Routes           *RouteHealth  `json:"routes,omitempty"`
 	Bridge           *BridgeHealth `json:"bridge,omitempty"`
 	Radius           *RadiusHealth `json:"radius,omitempty"`
+	LDAP             *LDAPHealth   `json:"ldap,omitempty"`
 	ClockSkewSeconds *int64        `json:"clock_skew_seconds,omitempty"`
 }
 
@@ -187,6 +193,16 @@ type RadiusHealth struct {
 	Serving       bool `json:"serving"`
 	DevicesListed int  `json:"devices_listed"`
 	DevicesServed int  `json:"devices_served"`
+}
+
+// LDAPHealth is health.ldap: the state of the LDAP interface.
+type LDAPHealth struct {
+	Enabled             bool `json:"enabled"`
+	Listening           bool `json:"listening"`
+	Serving             bool `json:"serving"`
+	AppsListed          int  `json:"apps_listed"`
+	AppsServed          int  `json:"apps_served"`
+	CertificateDaysLeft *int `json:"certificate_days_left,omitempty"`
 }
 
 // BridgeHealth is health.bridge. When Enabled is false only

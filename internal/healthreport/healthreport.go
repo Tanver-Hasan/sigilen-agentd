@@ -5,13 +5,16 @@
 //
 // It sends only what the contract names: overall state and reason codes,
 // uptime, os and arch, tunnel readiness, route counts, bridge state counts,
-// the RADIUS interface's state and device counts, and clock skew. Never paths, host names, DNs, the connector id, error text
-// or anything else from the snapshot.
+// the RADIUS interface's state and device counts, the LDAP interface's state,
+// application counts and days left on its certificate, and clock skew. Never
+// paths, host names, DNs, the connector id, error text or anything else from
+// the snapshot.
 package healthreport
 
 import (
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
@@ -19,15 +22,17 @@ import (
 
 // Contract bounds.
 const (
-	MaxReasons        = 16
-	MaxUptimeSeconds  = 315360000
-	MaxShortString    = 32
-	MaxConnections    = 64
-	MaxRouteCount     = 1024
-	MaxOpenCursors    = 100000
-	MaxDeniedRequests = 1000000000
-	MaxRadiusDevices  = 200
-	MaxSkewSeconds    = 86400
+	MaxReasons         = 16
+	MaxUptimeSeconds   = 315360000
+	MaxShortString     = 32
+	MaxConnections     = 64
+	MaxRouteCount      = 1024
+	MaxOpenCursors     = 100000
+	MaxDeniedRequests  = 1000000000
+	MaxRadiusDevices   = 200
+	MaxLDAPApps        = 50
+	MaxCertificateDays = 825
+	MaxSkewSeconds     = 86400
 )
 
 var reasonPattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -101,6 +106,19 @@ func Build(s status.Snapshot) *heartbeat.Health {
 		Serving:       s.Radius.Serving,
 		DevicesListed: clampInt(s.Radius.DevicesListed, MaxRadiusDevices),
 		DevicesServed: clampInt(s.Radius.DevicesServed, MaxRadiusDevices),
+	}
+
+	h.LDAP = &heartbeat.LDAPHealth{
+		Enabled:    s.LDAP.Enabled,
+		Listening:  s.LDAP.Listening,
+		Serving:    s.LDAP.Serving,
+		AppsListed: clampInt(s.LDAP.AppsListed, MaxLDAPApps),
+		AppsServed: clampInt(s.LDAP.AppsServed, MaxLDAPApps),
+	}
+	if end := s.LDAP.Certificate.NotAfter; end != nil {
+		// Whole days, rounded down.
+		days := clampInt(int(end.Sub(s.GeneratedAt)/(24*time.Hour)), MaxCertificateDays)
+		h.LDAP.CertificateDaysLeft = &days
 	}
 
 	if skew := s.ControlPlane.ClockSkewSeconds; skew != nil {

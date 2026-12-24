@@ -35,6 +35,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/enroll"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/healthreport"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/heartbeat"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/ldapserver"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/routeproxy"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
@@ -84,6 +85,8 @@ func main() {
 		err = cmdBridge(os.Args[2:], os.Stdout)
 	case "radius":
 		err = cmdRadius(os.Args[2:], os.Stdout)
+	case "ldap":
+		err = cmdLDAP(os.Args[2:], os.Stdout)
 	case "config":
 		err = cmdConfig(os.Args[2:], os.Stdout)
 	case "version", "--version", "-v":
@@ -126,12 +129,13 @@ Usage:
   sigilen-agentd enroll --code-file <path|-> [--control-plane <url>] [--state <path>] [--skip-if-enrolled]
   sigilen-agentd enroll --code <enrollment-code> [--control-plane <url>] [--state <path>]
   sigilen-agentd run    [--state <path>] [--transport <path>] [--bridge-config <path>]
-                        [--radius-config <path>] [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
+                        [--radius-config <path>] [--ldap-config <path>]
+                        [--route-proxy-listen <addr>] [--route-proxy-max-age <duration>]
                         [--status-listen <addr>] [--tunnel-metrics <addr|auto>] [--console-listen <addr>]
                         [--log-level debug|info|warn|error]
   sigilen-agentd status [--state <path>] [--json] [--live]
   sigilen-agentd doctor [--transport <path>] [--state <path>] [--control-plane <url>]
-                        [--bridge-config <path>] [--radius-config <path>] [--json] [--verbose]
+                        [--bridge-config <path>] [--radius-config <path>] [--ldap-config <path>] [--json] [--verbose]
   sigilen-agentd bundle [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
   sigilen-agentd diag   [--output <file.zip>] [--force] [--state <path>] [--bridge-config <path>] [--transport <path>]
                         [--json] [--quick] [--no-directory] [--duration <15s..60s>]
@@ -149,7 +153,10 @@ Usage:
   sigilen-agentd radius test --device <device-id> --user <name> [--password-file <path|->] [--code-file <path|->]
                         [--radius-config <path>] [--state <path>]
   sigilen-agentd radius key show|rotate [--state <path>] [--json]
-  sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--state <path>]
+  sigilen-agentd ldap test --dn <dn> [--password-file <path|->] [--ldap-config <path>]
+  sigilen-agentd ldap cert make --name <dns name> [--ldap-config <path> | --certificate-file <path> --key-file <path>]
+  sigilen-agentd ldap cert show [--ldap-config <path> | --certificate-file <path>]
+  sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--ldap-config <path>] [--state <path>]
   sigilen-agentd service run --log-file <path> [run flags]   (Windows service manager only)
   sigilen-agentd version
 
@@ -247,6 +254,7 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	resolveTransport := transportFlags(fs, "connector transport binary (default: "+supervisor.EnvTransport+", else sigilen-transport beside sigilen-agentd, else on PATH)")
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file (JSON); empty leaves the bridge off")
 	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), radiusConfigUsage)
+	ldapConfig := fs.String("ldap-config", os.Getenv(ldapserver.EnvConfig), ldapConfigUsage)
 	statusListen := fs.String("status-listen", statusapi.DefaultListen, "loopback address of the local status listener; empty disables it")
 	tunnelMetrics := fs.String("tunnel-metrics", supervisor.MetricsAuto, "loopback address for the connector transport's metrics listener, or auto for a free port")
 	consoleListen := fs.String("console-listen", os.Getenv("SIGILEN_CONSOLE_LISTEN"), "loopback address of the local admin console (for example 127.0.0.1:7394); empty leaves it off")
@@ -436,14 +444,28 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 		slog.Info("directory bridge enabled", "event", "agentd_bridge_enabled", "connector_id", state.ConnectorID)
 	}
 
-	// RADIUS interface: off unless a config is given. Like the bridge, a
-	// config or listener that does not work stops the run.
-	var radiusIf *radiusInterface
+	// Network login interfaces: each is off unless its config is given, and
+	// both sign with one key. Like the bridge, a config or listener that does
+	// not work stops the run.
+	var loginKeys *interfaceKeys
+	if *radiusConfig != "" || *ldapConfig != "" {
+		if loginKeys, err = openInterfaceKeys(filepath.Dir(path), reg); err != nil {
+			return err
+		}
+	}
 	if *radiusConfig != "" {
-		if radiusIf, err = startRadius(ctx, *radiusConfig, filepath.Dir(path), state.ConnectorID, reg); err != nil {
+		radiusIf, err := startRadius(ctx, *radiusConfig, filepath.Dir(path), state.ConnectorID, loginKeys, reg)
+		if err != nil {
 			return fmt.Errorf("%w (unset --radius-config / SIGILEN_RADIUS_CONFIG to disable the RADIUS interface)", err)
 		}
 		defer radiusIf.stop()
+	}
+	if *ldapConfig != "" {
+		ldapIf, err := startLDAP(ctx, *ldapConfig, state.ConnectorID, loginKeys, reg)
+		if err != nil {
+			return fmt.Errorf("%w (unset --ldap-config / SIGILEN_LDAP_CONFIG to disable the LDAP interface)", err)
+		}
+		defer ldapIf.stop()
 	}
 
 	// Heartbeat with the health report. Started after the bridge is set up,
@@ -457,8 +479,8 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 	if responseKeys != nil {
 		sender.SetResponseKeysHook(responseKeysHook(reg, responseKeys))
 	}
-	if radiusIf != nil {
-		sender.SetInterfaceKeysHook(radiusIf.keysHook())
+	if loginKeys != nil {
+		sender.SetInterfaceKeysHook(loginKeys.hook())
 	}
 	go sender.Run(hbCtx, func() heartbeat.Payload {
 		// The full health report, clamped to the control plane's contract,
@@ -482,8 +504,8 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 			reportResponseKeys(reg, responseKeys)
 			p.BridgeResponseKeys = heartbeatResponseKeys(responseKeys.Keys())
 		}
-		if radiusIf != nil {
-			p.InterfaceKeys = radiusIf.heartbeatKeys()
+		if loginKeys != nil {
+			p.InterfaceKeys = loginKeys.heartbeatKeys()
 		}
 		return p
 	})
@@ -507,7 +529,7 @@ func runAgent(ctx context.Context, args []string, logOut io.Writer) error {
 				return doctor.Run(ctx, doctor.Options{
 					Transport: sup.Binary(), TransportSource: transport.Source, ControlPlane: state.ControlPlane, ConnectorID: state.ConnectorID,
 					StateDir: filepath.Dir(path), StatePath: path,
-					Bridge: bcfg, WithSecrets: bcfg != nil, RadiusConfig: *radiusConfig,
+					Bridge: bcfg, WithSecrets: bcfg != nil, RadiusConfig: *radiusConfig, LDAPConfig: *ldapConfig,
 				})
 			},
 			WriteBundle: func(ctx context.Context, w io.Writer) error {
@@ -737,12 +759,13 @@ func cmdDoctor(args []string) error {
 	controlPlane := fs.String("control-plane", "", "control plane base URL (default: the enrolled one from the state file, else SIGILEN_CONTROL_PLANE)")
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file to check")
 	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), "RADIUS interface config file to check")
+	ldapConfig := fs.String("ldap-config", os.Getenv(ldapserver.EnvConfig), "LDAP interface config file to check")
 	hideFlags(fs, legacyTransportFlag)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	tb := resolveTransport()
-	opts := doctor.Options{Transport: tb.Path, TransportSource: tb.Source, BridgeConfig: *bridgeConfig, RadiusConfig: *radiusConfig, WithSecrets: true}
+	opts := doctor.Options{Transport: tb.Path, TransportSource: tb.Source, BridgeConfig: *bridgeConfig, RadiusConfig: *radiusConfig, LDAPConfig: *ldapConfig, WithSecrets: true}
 	if path, err := statePathOrDefault(*statePath); err == nil {
 		opts.StateDir, opts.StatePath = filepath.Dir(path), path
 		if pub, err := config.LoadPublic(path); err == nil {

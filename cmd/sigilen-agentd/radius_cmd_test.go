@@ -167,10 +167,14 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 	}
 
 	reg := status.New(status.Config{Version: "1.0.0"})
-	if _, err := startRadius(context.Background(), cfgPath, dir, "conn_2", reg); err == nil || !strings.Contains(err.Error(), "connector_id") {
+	login, err := openInterfaceKeys(dir, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := startRadius(context.Background(), cfgPath, dir, "conn_2", login, reg); err == nil || !strings.Contains(err.Error(), "connector_id") {
 		t.Fatalf("another connector's config: %v", err)
 	}
-	r, err := startRadius(context.Background(), cfgPath, dir, "conn_1", reg)
+	r, err := startRadius(context.Background(), cfgPath, dir, "conn_1", login, reg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,25 +184,25 @@ func TestRadiusInterfaceEndToEnd(t *testing.T) {
 			r.stop()
 		}
 	}()
-	if _, err := startRadius(context.Background(), cfgPath, dir, "conn_1", status.New(status.Config{})); err == nil {
+	if _, err := startRadius(context.Background(), cfgPath, dir, "conn_1", login, status.New(status.Config{})); err == nil {
 		t.Fatal("a second listener on the same address started")
 	}
 
 	// The tenant learns the key from the heartbeat; its answer starts the
 	// first refresh that can succeed.
-	keys := r.heartbeatKeys()
+	keys := login.heartbeatKeys()
 	if len(keys) != 1 || keys[0].JWK.Kty != "EC" || len(keys[0].CreatedAt) != len("2026-12-23T10:00:00Z") {
 		t.Fatalf("interface_keys: %+v", keys)
 	}
 	if snap := reg.Snapshot(); snap.Radius.Serving {
 		t.Fatal("serving before the tenant knows the key")
 	}
-	pub, err := r.keys.Current().ECDSA()
+	pub, err := login.ring.Current().ECDSA()
 	if err != nil {
 		t.Fatal(err)
 	}
 	tenant.Trust(pub)
-	r.keysHook()([]string{keys[0].KID}, heartbeat.KeysResultStored)
+	login.hook()([]string{keys[0].KID}, heartbeat.KeysResultStored)
 	for end := time.Now().Add(10 * time.Second); !reg.Snapshot().Radius.Serving; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("not serving: %v", tenant.Failures())

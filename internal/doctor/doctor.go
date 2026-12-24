@@ -135,6 +135,8 @@ type Options struct {
 	Bridge *bridge.Config
 	// RadiusConfig is the RADIUS interface config path; "" skips its checks.
 	RadiusConfig string
+	// LDAPConfig is the LDAP interface config path; "" skips its checks.
+	LDAPConfig string
 	// WithSecrets allows checks that need the bind password (bind and
 	// base-DN read). The support bundle runs without it, so the password is
 	// never read; those checks are then skipped.
@@ -212,6 +214,9 @@ func Run(ctx context.Context, opts Options) []Report {
 	}
 	if opts.RadiusConfig != "" {
 		add(radiusChecks(ctx, opts)...)
+	}
+	if opts.LDAPConfig != "" {
+		add(ldapChecks(ctx, opts)...)
 	}
 	return reports
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/bridge/credkey"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/console"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/doctor"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/ldapserver"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/status"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/statusapi"
@@ -274,16 +275,17 @@ func writeQueryResult(out io.Writer, sub string, res *bridge.QueryResult) {
 }
 
 // cmdConfig: "config show" prints the effective bridge configuration with
-// secret-bearing fields reduced to set / not set, the RADIUS interface's
-// (which holds no secret), and the file locations. The bind password is
+// secret-bearing fields reduced to set / not set, those of the RADIUS and
+// LDAP interfaces (which hold no secret), and the file locations. The bind password is
 // never read.
 func cmdConfig(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "show" {
-		return &exitError{code: 2, msg: "usage: sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--state <path>]"}
+		return &exitError{code: 2, msg: "usage: sigilen-agentd config show [--bridge-config <path>] [--radius-config <path>] [--ldap-config <path>] [--state <path>]"}
 	}
 	fs := flag.NewFlagSet("config show", flag.ContinueOnError)
 	bridgeConfig := fs.String("bridge-config", os.Getenv("SIGILEN_BRIDGE_CONFIG"), "directory bridge config file")
 	radiusConfig := fs.String("radius-config", os.Getenv(radius.EnvConfig), "RADIUS interface config file")
+	ldapConfig := fs.String("ldap-config", os.Getenv(ldapserver.EnvConfig), "LDAP interface config file")
 	statePath := fs.String("state", "", "state file path")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -305,6 +307,19 @@ func cmdConfig(args []string, out io.Writer) error {
 		row("RADIUS connector_id", cfg.ConnectorID)
 		row("RADIUS limits", fmt.Sprintf("workers %d, rate_per_minute %d", cfg.Workers, cfg.RatePerMinute))
 		row("returned_attributes", doctor.RadiusPermits(status.RadiusPermits(cfg.ReturnedAttributes)))
+	}
+	if *ldapConfig != "" {
+		cfg, err := ldapserver.LoadConfig(*ldapConfig)
+		if err != nil {
+			return fmt.Errorf("LDAP interface config: %w", err)
+		}
+		row("LDAP config file", *ldapConfig)
+		row("LDAP listen", cfg.Addr().String())
+		row("LDAP issuer", cfg.Issuer)
+		row("LDAP connector_id", cfg.ConnectorID)
+		row("LDAP certificate file", cfg.TLS.CertificateFile)
+		row("LDAP key file", cfg.TLS.KeyFile)
+		row("LDAP limits", fmt.Sprintf("max_connections %d, rate_per_minute %d", cfg.MaxConnections, cfg.RatePerMinute))
 	}
 	if *bridgeConfig == "" {
 		row("bridge config file", "none (bridge off)")

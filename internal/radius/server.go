@@ -13,6 +13,7 @@ import (
 
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/egress"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth"
+	"github.com/Tanver-Hasan/sigilen-agentd/internal/netauth/listener"
 	"github.com/Tanver-Hasan/sigilen-agentd/internal/radius/wire"
 )
 
@@ -127,7 +128,7 @@ type Server struct {
 	wake    chan struct{}
 	slots   chan struct{}
 	answers *answers
-	rate    *rateGate
+	rate    *listener.RateGate
 	workers sync.WaitGroup
 	drops   map[dropKey]*dropCount // read loop only
 
@@ -142,7 +143,7 @@ type Server struct {
 // New returns a server for conn, which it closes when Serve returns.
 func New(conn *net.UDPConn, o Options) *Server {
 	s := &Server{conn: conn, tenant: o.Tenant, secrets: o.Secrets, log: o.Logger, reporter: o.Reporter, onTick: o.OnTick, now: o.Now,
-		wake: make(chan struct{}, 1), slots: make(chan struct{}, max(1, o.Workers)), answers: newAnswers(), rate: newRateGate(max(1, o.RatePerMinute)),
+		wake: make(chan struct{}, 1), slots: make(chan struct{}, max(1, o.Workers)), answers: newAnswers(), rate: listener.NewRateGate(o.RatePerMinute),
 		drops: map[dropKey]*dropCount{}, notServed: map[string]string{}, lastServed: -1}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -288,7 +289,7 @@ func (s *Server) handle(ctx context.Context, datagram []byte, from netip.AddrPor
 		}
 		return
 	}
-	if !s.rate.allow(dev.ID, now) {
+	if !s.rate.Allow(dev.ID, now) {
 		s.drop(dropRate, dev.ID)
 		return
 	}

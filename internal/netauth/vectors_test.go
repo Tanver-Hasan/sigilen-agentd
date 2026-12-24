@@ -72,9 +72,12 @@ type answerVector struct {
 	Result string `json:"result,omitempty"`
 	// Permits is what the request asked with; Text what the person then sees;
 	// InvalidEntries how many devices of a valid config the agent leaves out.
-	Permits        *netauth.Permits `json:"permits,omitempty"`
-	Text           string           `json:"text,omitempty"`
-	InvalidEntries int              `json:"invalid_entries,omitempty"`
+	Permits *netauth.Permits `json:"permits,omitempty"`
+	// Kind is the kind a bind asked for, Body the response to a search.
+	Kind           string `json:"kind,omitempty"`
+	Body           string `json:"body,omitempty"`
+	Text           string `json:"text,omitempty"`
+	InvalidEntries int    `json:"invalid_entries,omitempty"`
 
 	Reason   string          `json:"reason"`
 	VerifyAt int64           `json:"verify_at"`
@@ -93,6 +96,11 @@ type vectorFile struct {
 	Requests    []requestVector      `json:"requests"`
 	Decisions   []answerVector       `json:"decisions"`
 	Configs     []answerVector       `json:"configs"`
+
+	AskedLDAP    map[string]any `json:"asked_ldap"`
+	LDAPConfigs  []answerVector `json:"ldap_configs"`
+	LDAPBinds    []answerVector `json:"ldap_binds"`
+	LDAPSearches []answerVector `json:"ldap_searches"`
 }
 
 func split(t *testing.T, jws string) (header, claims json.RawMessage, signingInput string) {
@@ -167,7 +175,7 @@ func buildVectors(t *testing.T) []byte {
 		return vectorKey{note, netauthtest.KID(&k.PublicKey), raw}
 	}
 	f := vectorFile{
-		Description: "Worked examples of network login wire format 1.1 and, for a tenant that still answers 1.0 agents, of 1.0: \"wire\" says which format an example is of. A 1.1 agent refuses every 1.0 answer. requests: what the agent sends (verify with the interface key); decisions and configs: what the tenant sends (verify with the tenant key), as the answer to the call in \"asked\", which permitted what \"permits\" says. verify_at is the verifier's clock in Unix seconds (30 s skew allowed). An invalid vector has exactly one fault, named by reason; the reasons are the names used here, not part of the wire format. A repeated jti across vectors is no fault. The keys are published RFC examples: never use them. ES256 signatures are not unique (these are RFC 6979 deterministic): compare another signer by its signing_input, or by header and claims, and by verifying, not by the signature.",
+		Description: "Worked examples of network login wire format 1.2 and, for a tenant that still answers older agents, of 1.1 and 1.0: \"wire\" says which format an example is of. A 1.2 agent refuses every older answer. requests: what the agent sends (verify with the interface key); decisions, configs, ldap_configs, ldap_binds and ldap_searches: what the tenant sends (verify with the tenant key), as the answer to the call in \"asked\", which permitted what \"permits\" says. The LDAP calls are in \"asked_ldap\"; a bind asked for the kind in \"kind\", a search has the whole response body in \"body\". verify_at is the verifier's clock in Unix seconds (30 s skew allowed). An invalid vector has exactly one fault, named by reason; the reasons are the names used here, not part of the wire format. A repeated jti across vectors is no fault. The keys are published RFC examples: never use them. ES256 signatures are not unique (these are RFC 6979 deterministic): compare another signer by its signing_input, or by header and claims, and by verifying, not by the signature.",
 		Wire:        netauth.Wire, Issuer: vecIssuer, ConnectorID: vecConnector,
 		Asked: map[string]string{"request_id": vecRequestID, "device_id": vecDevice, "req_jti": vecReqJTI},
 		Keys: map[string]vectorKey{
@@ -342,6 +350,32 @@ func buildVectors(t *testing.T) []byte {
 	})
 	f.Configs[len(f.Configs)-1].InvalidEntries = 1
 
+	// Format 1.2 has the fields and the meaning of 1.1 on the RADIUS routes.
+	in12 := func(body string) string { return strings.Replace(body, `"wire":"1.1"`, `"wire":"1.2"`, 1) }
+	wire = "1.2"
+	request("radius_decide_request_1_2", "ok", netauth.PathDecide, in12(vecBody11), nil)
+	request("radius_decide_step_1_2", "ok", netauth.PathDecide, in12(vecStep11), nil)
+	request("config_request_1_2", "ok", netauth.PathConfig, in12(vecConfig11), nil)
+	again := func(list []answerVector) (out []answerVector) {
+		for _, v := range list {
+			var c claims
+			if v.Wire != "1.1" || v.Reason == "wire_mismatch" {
+				continue
+			}
+			if err := json.Unmarshal(v.Claims, &c); err != nil {
+				t.Fatal(err)
+			}
+			c["wire"] = "1.2"
+			n := answer(strings.Replace(v.Name, "_1_1", "", 1)+"_1_2", v.Typ, v.Reason, v.Result, c)
+			n.Typ, n.Permits, n.Text, n.InvalidEntries = v.Typ, v.Permits, v.Text, v.InvalidEntries
+			out = append(out, n)
+		}
+		return out
+	}
+	f.Decisions = append(f.Decisions, again(f.Decisions)...)
+	f.Configs = append(f.Configs, again(f.Configs)...)
+	ldapVectors(t, &f, request, func(name, typ, reason string, c map[string]any) answerVector { return answer(name, typ, reason, "", c) })
+
 	out, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -377,10 +411,11 @@ func TestVectors(t *testing.T) {
 		}
 	}
 	asked := netauth.Asked{RequestID: f.Asked["request_id"], DeviceID: f.Asked["device_id"], JTI: f.Asked["req_jti"]}
-	// This agent takes no answer of format 1.0: one without another fault
-	// that it finds first is refused for its format.
-	want11 := func(wire, reason string) string {
-		if wire == "1.0" && slices.Contains([]string{"ok", "bad_decision", "bad_challenge", "bad_device_list"}, reason) {
+	// This agent takes no answer of an older format: one without another
+	// fault that it finds first is refused for its format.
+	wantNow := func(wire, reason string) string {
+		late := []string{"ok", "bad_decision", "bad_challenge", "bad_device_list", "bad_attributes", "attribute_not_permitted", "bad_reply"}
+		if wire != netauth.Wire && slices.Contains(late, reason) {
 			return "wire_mismatch"
 		}
 		return reason
@@ -398,12 +433,12 @@ func TestVectors(t *testing.T) {
 			asked.Permits = *v.Permits
 		}
 		d, err := c.VerifyDecision(context.Background(), v.JWS, asked)
-		if want := want11(v.Wire, v.Reason); reason(err) != want || (err == nil) != (want == "ok") || (v.Expected == "valid") != (v.Reason == "ok") {
+		if want := wantNow(v.Wire, v.Reason); reason(err) != want || (err == nil) != (want == "ok") || (v.Expected == "valid") != (v.Reason == "ok") {
 			t.Errorf("%s: %s, want %s", v.Name, reason(err), want)
 		} else if err == nil && (string(d.Result) != v.Result || d.Text != v.Text) {
 			t.Errorf("%s: result %s, text %q", v.Name, d.Result, d.Text)
 		}
-		if v.Name == "allow_all_attributes" && err == nil && !reflect.DeepEqual(d.Attributes, netauth.Attributes{
+		if v.Name == "allow_all_attributes_1_2" && err == nil && !reflect.DeepEqual(d.Attributes, netauth.Attributes{
 			Class: "nle_3f2a1c44-5b6d-4e7f-8a9b-0c1d2e3f4a5b", ClassExtra: []string{"OU=Staff;"}, FilterIDs: []string{"staff"},
 			SessionTimeout: 3600, IdleTimeout: 600, ServiceType: "framed", VLAN: "120",
 			Vendor: []netauth.VendorAttribute{{Vendor: 12356, Type: 1, Text: "vpn-staff"}, {Vendor: 9, Type: 1, Integer: true, Number: 3}}}) {
@@ -412,13 +447,14 @@ func TestVectors(t *testing.T) {
 	}
 	for _, v := range f.Configs {
 		c, _ := vectorClient(t, v.VerifyAt)
-		if _, invalid, err := c.VerifyConfig(context.Background(), v.JWS, asked.JTI); reason(err) != want11(v.Wire, v.Reason) || invalid != v.InvalidEntries {
+		if _, invalid, err := c.VerifyConfig(context.Background(), v.JWS, asked.JTI); reason(err) != wantNow(v.Wire, v.Reason) || v.Wire == netauth.Wire && invalid != v.InvalidEntries {
 			t.Errorf("%s: %s, %d invalid", v.Name, reason(err), invalid)
 		}
 	}
-	if len(f.Requests) < 9 || len(f.Decisions) < 30 || len(f.Configs) < 7 {
+	if len(f.Requests) < 17 || len(f.Decisions) < 43 || len(f.Configs) < 9 {
 		t.Fatal("vectors are missing")
 	}
+	checkLDAPVectors(t, &f)
 }
 
 func errText(err error) string {
@@ -428,7 +464,7 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// The client itself produces the 1.1 request vectors: the config request byte
+// The client itself produces the 1.2 request vectors: the config request byte
 // for byte, the decide requests with another (random) request_id.
 func TestClientMakesTheRequestVectors(t *testing.T) {
 	var f vectorFile
@@ -447,14 +483,14 @@ func TestClientMakesTheRequestVectors(t *testing.T) {
 	if _, _, err := c.Devices(context.Background(), notServed); netauth.Reason(err) != "unexpected_status" {
 		t.Fatal(err)
 	}
-	v := vector("config_request_1_1")
+	v := vector("config_request_1_2")
 	if rt.last.Method != v.Method || rt.last.URL.String() != vecIssuer+v.Path || string(rt.body) != v.Body ||
 		rt.last.Header.Get("Authorization") != "NetAuth "+v.JWS {
 		t.Fatalf("%s %s %s %s", rt.last.Method, rt.last.URL, rt.last.Header.Get("Authorization"), rt.body)
 	}
 	for name, r := range map[string]netauth.Request{
-		"decide_request_1_1":         {Password: []byte(`EXAMPLE-password "1"`)},
-		"decide_step_empty_password": {State: "EXAMPLE-state-0001"},
+		"radius_decide_request_1_2": {Password: []byte(`EXAMPLE-password "1"`)},
+		"radius_decide_step_1_2":    {State: "EXAMPLE-state-0001"},
 	} {
 		r.DeviceID, r.Username, r.NASIdentifier = vecDevice, "person@tenant.example", "vpn-1"
 		if _, err := c.Decide(context.Background(), r); netauth.Reason(err) != "unexpected_status" {

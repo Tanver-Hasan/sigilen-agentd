@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,15 +25,13 @@ const radiusConfigUsage = "RADIUS interface config file (JSON); empty leaves the
 
 // radiusInterface is the RADIUS interface of a running agent.
 type radiusInterface struct {
-	keys *ifkey.Ring
 	srv  *radius.Server
-	reg  *status.Registry
 	stop func()
 }
 
 // startRadius loads the config, opens the listener and serves it until ctx
 // is cancelled. stop shuts it down and waits for requests in progress.
-func startRadius(ctx context.Context, configPath, stateDir, connectorID string, reg *status.Registry) (*radiusInterface, error) {
+func startRadius(ctx context.Context, configPath, stateDir, connectorID string, keys *interfaceKeys, reg *status.Registry) (*radiusInterface, error) {
 	cfg, err := radius.LoadConfig(configPath)
 	if err != nil {
 		return nil, fmt.Errorf("RADIUS config: %w", err)
@@ -42,13 +39,7 @@ func startRadius(ctx context.Context, configPath, stateDir, connectorID string, 
 	if cfg.ConnectorID != connectorID {
 		return nil, errors.New("RADIUS config: connector_id does not match the enrolled connector")
 	}
-	// The interface key lives beside the state file: created on first use,
-	// refused (never repaired) when not owner-only.
-	keys, err := ifkey.LoadOrCreate(filepath.Join(stateDir, ifkey.FileName), ifkey.Options{})
-	if err != nil {
-		return nil, fmt.Errorf("network login interface key: %w", err)
-	}
-	client, err := netauth.New(netauth.Config{Issuer: cfg.Issuer, ConnectorID: cfg.ConnectorID, Signer: keys, Permits: cfg.ReturnedAttributes})
+	client, err := netauth.New(netauth.Config{Issuer: cfg.Issuer, ConnectorID: cfg.ConnectorID, Signer: keys.ring, Permits: cfg.ReturnedAttributes})
 	if err != nil {
 		return nil, fmt.Errorf("RADIUS config: %w", err)
 	}
@@ -62,8 +53,8 @@ func startRadius(ctx context.Context, configPath, stateDir, connectorID string, 
 	})
 	reg.ExpectLoop(status.LoopRadiusDevices, radius.RefreshInterval)
 	reg.EnableRadius(conn.LocalAddr().String(), status.RadiusPermits(cfg.ReturnedAttributes), srv.ListState)
-	r := &radiusInterface{keys: keys, srv: srv, reg: reg}
-	r.reportKeys()
+	keys.confirmed = append(keys.confirmed, srv.RefreshSoon)
+	r := &radiusInterface{srv: srv}
 	if cfg.AllowAllInterfaces && cfg.Addr().Addr().IsUnspecified() {
 		slog.Warn("the RADIUS interface listens on every interface of this host", "event", "agentd_radius_all_interfaces")
 	}
@@ -81,59 +72,6 @@ func startRadius(ctx context.Context, configPath, stateDir, connectorID string, 
 	}
 	slog.Info("RADIUS interface enabled", "event", "agentd_radius_enabled", "connector_id", connectorID)
 	return r, nil
-}
-
-func (r *radiusInterface) reportKeys() {
-	keys := r.keys.Keys()
-	prevKID := ""
-	var prevNotAfter *time.Time
-	if len(keys) > 1 {
-		prevKID, prevNotAfter = keys[1].KID, keys[1].NotAfter
-	}
-	r.reg.RadiusInterfaceKey(keys[0].KID, keys[0].CreatedAt, prevKID, prevNotAfter, r.keys.SigningKID())
-}
-
-// heartbeatKeys re-reads the key file, so that a rotation is published
-// within one heartbeat, and returns the heartbeat's interface_keys.
-func (r *radiusInterface) heartbeatKeys() []heartbeat.InterfaceKey {
-	if err := r.keys.Refresh(); err != nil {
-		slog.Error("network login interface key refresh failed", "event", "agentd_interface_key_refresh_failed", "error_kind", "key_file")
-	}
-	r.reportKeys()
-	return heartbeatInterfaceKeys(r.keys.Keys())
-}
-
-// keysHook is the heartbeat's interface_keys hook, like responseKeysHook. A
-// confirmed key also makes the server ask for its first device list, which
-// the tenant refuses until it knows the key.
-func (r *radiusInterface) keysHook() func(kids []string, result string) {
-	last := ""
-	return func(kids []string, result string) {
-		changed := result != last
-		last = result
-		if !heartbeat.KeysAccepted(result) {
-			if result == heartbeat.KeysResultRejected && changed {
-				slog.Warn("control plane rejected the network login interface keys", "event", "agentd_interface_keys_rejected")
-			}
-			return
-		}
-		before := r.keys.SigningKID()
-		r.keys.Confirm(kids)
-		r.reportKeys()
-		if after := r.keys.SigningKID(); after != before {
-			slog.Info("network login requests are now signed with a key the control plane confirmed", "event", "agentd_interface_key_confirmed", "kid", after)
-		}
-		r.srv.RefreshSoon()
-	}
-}
-
-func heartbeatInterfaceKeys(keys []ifkey.PublicKey) []heartbeat.InterfaceKey {
-	out := make([]heartbeat.InterfaceKey, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, heartbeat.InterfaceKey{KID: k.KID, CreatedAt: k.CreatedAt.UTC().Truncate(time.Second).Format(time.RFC3339),
-			JWK: heartbeat.InterfaceJWK{Kty: "EC", Crv: "P-256", X: base64.RawURLEncoding.EncodeToString(k.X), Y: base64.RawURLEncoding.EncodeToString(k.Y)}})
-	}
-	return out
 }
 
 const radiusUsage = `usage: sigilen-agentd radius client add <device-id> [--rotate] [--state <path>]
@@ -390,14 +328,7 @@ func cmdRadiusTest(args []string, out io.Writer) error {
 		return &exitError{code: 2, msg: err.Error()}
 	}
 	defer clear(password)
-	to := cfg.Addr()
-	if to.Addr().IsUnspecified() {
-		loop := netip.IPv6Loopback()
-		if to.Addr().Is4() {
-			loop = netip.AddrFrom4([4]byte{127, 0, 0, 1})
-		}
-		to = netip.AddrPortFrom(loop, to.Port())
-	}
+	to := reachable(cfg.Addr())
 	ctx := context.Background()
 	res, err := radius.Probe(ctx, to, sec, *user, password, nil)
 	if err != nil {
@@ -460,7 +391,7 @@ func cmdRadiusKey(sub string, args []string, out io.Writer) error {
 	}
 	ring, err := do(filepath.Join(filepath.Dir(path), ifkey.FileName), ifkey.Options{})
 	if errors.Is(err, ifkey.ErrNoKey) {
-		return errors.New("no interface key yet: it is created when the agent starts with --radius-config, or by \"radius key rotate\"")
+		return errors.New("no interface key yet: it is created when the agent starts with --radius-config or --ldap-config, or by \"radius key rotate\"")
 	}
 	if err != nil {
 		return err

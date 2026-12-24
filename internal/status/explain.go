@@ -23,6 +23,7 @@ const (
 	HopClock          = "This host's clock"
 	HopRouteProxy     = "Route proxy"
 	HopRadius         = "RADIUS interface"
+	HopLDAP           = "LDAP interface"
 	HopUnknown        = "Agent"
 )
 
@@ -76,6 +77,21 @@ var explanations = map[string]Explanation{
 		Hop:     HopRadius,
 		Summary: "The RADIUS interface answers no device: it is not listening, or the tenant has not confirmed the list of network devices in the last 10 minutes.",
 		Action:  "Run status to see radius.list_error_kind, and doctor with the RADIUS config. Check that network login is on in the Sigilen console and that this host can reach the tenant issuer over HTTPS.",
+	},
+	ReasonLDAPNotServing: {
+		Hop:     HopLDAP,
+		Summary: "The LDAP interface serves no application: it is not listening, the tenant has not confirmed the list of applications in the last 10 minutes, or no listed application can be served by this host.",
+		Action:  "Run status to see the ldap lines, and doctor with the LDAP interface config. Check the certificate, that an LDAP application is enabled for this connector in the Sigilen console, and that this host can reach the tenant issuer over HTTPS.",
+	},
+	ReasonLDAPCertificateExpiring: {
+		Hop:     HopLDAP,
+		Summary: "The certificate of the LDAP interface expires in 21 days or less. The interface stops when it expires.",
+		Action:  "Put a new certificate and its key in the files that the LDAP interface config names. The agent picks them up within a minute, without a restart.",
+	},
+	ReasonLDAPCertificateReload: {
+		Hop:     HopLDAP,
+		Summary: "The certificate files of the LDAP interface cannot be used. The agent keeps the last good certificate until that one expires.",
+		Action:  "Run doctor with the LDAP interface config: it says what is wrong with the certificate or the key file.",
 	},
 	ReasonJWKSUnavailable: {
 		Hop:     HopSigningKeys,
