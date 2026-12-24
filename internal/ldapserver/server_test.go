@@ -1582,6 +1582,39 @@ func TestRateGate(t *testing.T) {
 	}
 }
 
+// A page refused by a rate limit can be asked for again, and the size limit
+// still counts the pages before it.
+func TestBusyPageCanBeAskedAgain(t *testing.T) {
+	r := newRig(t, func(o *Options) { o.RatePerMinute = 2 })
+	r.serve()
+	r.many(9)
+	c := r.service()
+	next := func(cookie []byte) (*ldap.SearchResult, error) {
+		q := page(2, cookie)
+		q.SizeLimit = 3
+		return c.Search(q)
+	}
+	res, err := next(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := cookieOf(t, res)
+	for range 2 {
+		_, err = next(cookie)
+		r.want("above the agent's limit", err, proto.Busy)
+	}
+	r.offset.Store(int64(61 * time.Second))
+	r.tenant.Set(func(b *netauthtest.Behavior) { b.LDAPStatus = 429 })
+	_, err = next(cookie)
+	r.want("above the tenant's limit", err, proto.Busy)
+	r.tenant.Set(func(b *netauthtest.Behavior) { b.LDAPStatus = 0 })
+	res, err = next(cookie)
+	r.want("again", err, proto.SizeLimitExceeded)
+	if len(dns(res)) != 1 {
+		t.Errorf("%d entries", len(dns(res)))
+	}
+}
+
 func TestTLSVersions(t *testing.T) {
 	r := start(t)
 	for version, ok := range map[uint16]bool{tls.VersionTLS10: false, tls.VersionTLS11: false, tls.VersionTLS12: true, tls.VersionTLS13: true} {

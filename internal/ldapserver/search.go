@@ -174,8 +174,16 @@ func (n *conn) doSearch(m *proto.Message) found {
 		most, last = left, true
 	}
 	f := n.fill(m, r, want, most, paged, last)
-	if q.SizeLimit > 0 && len(f.cookie) > 0 {
-		n.keepPaging(string(f.cookie), int(q.SizeLimit)-left+f.entries)
+	if q.SizeLimit > 0 {
+		sent := int(q.SizeLimit) - left + f.entries
+		switch {
+		case len(f.cookie) > 0:
+			n.keepPaging(string(f.cookie), sent)
+		case f.code == proto.Busy && f.entries == 0 && r.Cursor != "":
+			// The cookie may be unused: the client can try it again, and
+			// the tenant decides.
+			n.keepPaging(r.Cursor, sent)
+		}
 	}
 	if m.Paged != nil && f.cookie == nil && (f.code == proto.Success || f.code == proto.SizeLimitExceeded) {
 		f.cookie = []byte{}
