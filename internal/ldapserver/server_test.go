@@ -1322,7 +1322,7 @@ func TestConnectionLimits(t *testing.T) {
 
 func TestTimeouts(t *testing.T) {
 	r := newRig(t, nil)
-	r.srv.timeouts = timeouts{handshake: 200 * time.Millisecond, idle: 300 * time.Millisecond, message: 200 * time.Millisecond, write: time.Second, search: time.Second}
+	r.srv.timeouts = timeouts{handshake: 200 * time.Millisecond, unbound: time.Minute, idle: 300 * time.Millisecond, message: 200 * time.Millisecond, write: time.Second, search: time.Second}
 	r.serve()
 	c, err := net.Dial("tcp", r.addr())
 	if err != nil {
@@ -1346,6 +1346,48 @@ func TestTimeouts(t *testing.T) {
 	r.until("the slow client to be cut off", func() bool { return r.rep.open() == 0 })
 	if time.Since(begin) > 5*time.Second || len(r.tenant.LDAPBinds()) != 0 {
 		t.Error("a slow message was accepted")
+	}
+}
+
+// Without a successful bind a connection ends soon, whatever it sends, so that
+// it cannot hold a place for the idle time. A bound one stays.
+func TestUnboundConnectionsEndSoon(t *testing.T) {
+	if d := defaultTimeouts; d.unbound != 30*time.Second || d.idle != 30*time.Minute {
+		t.Errorf("unbound %s, idle %s", d.unbound, d.idle)
+	}
+	r := newRig(t, nil)
+	const unbound = 500 * time.Millisecond
+	r.srv.timeouts.unbound = unbound
+	r.serve()
+	bound, rebound := r.service(), r.service()
+	begin := time.Now()
+	silent, busy := r.raw(), r.dial()
+	if got := silent.all(); len(got) != 0 {
+		t.Errorf("a silent connection got %x", got)
+	}
+	// Neither the root DSE nor a wrong bind buys time.
+	r.until("the busy connection to end", func() bool {
+		_, _ = busy.Search(query("", ldap.ScopeBaseObject, "(objectClass=*)"))
+		if busy.Bind("uid=x", "wrong") == nil {
+			t.Error("a wrong bind succeeded")
+		}
+		return r.rep.open() == 2
+	})
+	if d := time.Since(begin); d < unbound || d > 8*time.Second {
+		t.Errorf("ended after %s", d)
+	}
+	for _, c := range []*ldap.Conn{bound, rebound} {
+		if _, err := c.WhoAmI(nil); err != nil {
+			t.Fatal("a bound connection ended:", err)
+		}
+	}
+	// A failed bind drops the session, and the short time begins.
+	r.want("rebind", rebound.Bind("uid=x", "wrong"), proto.InvalidCredentials)
+	r.want("bind in time", rebound.Bind(serviceDN, secretCanary), proto.Success)
+	r.want("rebind", rebound.Bind("uid=x", "wrong"), proto.InvalidCredentials)
+	r.until("the connection that lost its session to end", func() bool { return r.rep.open() == 1 })
+	if _, err := bound.WhoAmI(nil); err != nil {
+		t.Error("the bound connection ended:", err)
 	}
 }
 

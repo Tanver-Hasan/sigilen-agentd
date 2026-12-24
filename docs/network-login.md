@@ -220,7 +220,8 @@ Filters may use `(attr=value)`, `(attr=*)`, `(attr=start*)`, `&`, `|` and `!`. A
 | Filter | 32 terms, 6 levels, 256 bytes for each value |
 | Request | 64 KiB |
 | Connections from one address | 32 |
-| Idle connection | closed after 30 minutes |
+| Connection without a successful bind | closed after 30 seconds, whatever it sends; after a failed bind on a connection that was bound, 30 seconds from then |
+| Idle connection, bound | closed after 30 minutes |
 
 ## Try it
 

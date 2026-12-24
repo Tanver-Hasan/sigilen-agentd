@@ -27,6 +27,9 @@ type conn struct {
 	certificate string
 	tls         string
 	session     *session
+	// bindBy is when a connection without a session ends. No request moves
+	// it: only a bind that succeeds lifts it.
+	bindBy time.Time
 }
 
 // session is what a bind left behind.
@@ -73,15 +76,21 @@ func (s *Server) serveConn(life context.Context, raw net.Conn, c *tls.Conn, sour
 	_ = c.Close()
 }
 
-// readWithin sets the time for the next read.
+// readWithin sets the time for the next read. Without a session it ends at
+// bindBy at the latest.
 func (n *conn) readWithin(d time.Duration) {
-	_ = n.c.SetReadDeadline(time.Now().Add(d))
+	by := time.Now().Add(d)
+	if n.session == nil && n.bindBy.Before(by) {
+		by = n.bindBy
+	}
+	_ = n.c.SetReadDeadline(by)
 	if n.life.Err() != nil { // the deadline of serveConn may have come first
 		_ = n.c.SetReadDeadline(time.Unix(1, 0))
 	}
 }
 
 func (n *conn) serve() {
+	n.bindBy = time.Now().Add(n.s.timeouts.unbound)
 	for {
 		n.readWithin(n.s.timeouts.idle)
 		m, raw, err := proto.ReadMessage(n.c, func() { n.readWithin(n.s.timeouts.message) })
@@ -177,8 +186,12 @@ func level(code proto.ResultCode) slog.Level {
 
 func (n *conn) bind(m *proto.Message) bool {
 	start := time.Now()
+	was := n.session
 	n.session = nil
 	code, reason, app, kind := n.decideBind(m)
+	if was != nil && n.session == nil {
+		n.bindBy = time.Now().Add(n.s.timeouts.unbound)
+	}
 	args := []any{"event", "ldap_bind", "result", code.String(), "duration_ms", time.Since(start).Milliseconds(), "tls_version", n.tls}
 	for _, a := range [][2]string{{"app_id", app}, {"kind", kind}, {"reason", reason}} {
 		if a[1] != "" {

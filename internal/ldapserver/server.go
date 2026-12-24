@@ -89,6 +89,9 @@ type Options struct {
 // timeouts of a connection.
 type timeouts struct {
 	handshake time.Duration
+	// unbound is how long a connection may stay without a successful bind,
+	// whatever it sends: it holds a place that needed no credential.
+	unbound time.Duration
 	// idle is the longest wait for a request, message the time for the rest
 	// of it once it has begun.
 	idle, message time.Duration
@@ -96,7 +99,7 @@ type timeouts struct {
 	search        time.Duration
 }
 
-var defaultTimeouts = timeouts{handshake: 10 * time.Second, idle: 30 * time.Minute, message: 30 * time.Second, write: 30 * time.Second, search: 10 * time.Second}
+var defaultTimeouts = timeouts{handshake: 10 * time.Second, unbound: 30 * time.Second, idle: 30 * time.Minute, message: 30 * time.Second, write: 30 * time.Second, search: 10 * time.Second}
 
 // Server answers LDAP requests at one address.
 type Server struct {
