@@ -253,6 +253,7 @@ These tools replace `localhost` with the host's own name before they check the c
 | `no_application_list`, `stale_application_list` | The tenant has not confirmed the list, or not for 10 minutes. | Check HTTPS to the tenant issuer, and the `ldap list` line. |
 | `too_many_connections` | More than `max_connections`, or more than 32 from one address. | Check the application's connection pool. |
 | `handshake_failed` | TLS failed: most often the application does not trust the certificate, or knows no TLS 1.2. | Give the application the CA's certificate, and check the host name. |
+| No refused connection, and no bind counted either | The application may still not trust the certificate. Some TLS libraries (GnuTLS, which the OpenLDAP tools of Debian and Ubuntu use) finish the handshake, check the certificate only then, and close the connection without a word. The agent cannot tell that from a client that had nothing to ask, so `handshake_failed` does not count it. | As for `handshake_failed`. The application's own log or `ldapwhoami -d 1` names the TLS error. |
 | `disabled` | The application is off in the console. | Turn it on there. |
 | `no_source_address` | The application lists no address. | Add one in the console. |
 | `invalid` | Its settings cannot be used, for example a base DN that another application has too. | Correct them in the console. |

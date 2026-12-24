@@ -91,7 +91,7 @@ func (n *conn) readWithin(d time.Duration) {
 
 func (n *conn) serve() {
 	n.bindBy = time.Now().Add(n.s.timeouts.unbound)
-	for {
+	for first := true; ; first = false {
 		n.readWithin(n.s.timeouts.idle)
 		m, raw, err := proto.ReadMessage(n.c, func() { n.readWithin(n.s.timeouts.message) })
 		switch {
@@ -101,6 +101,8 @@ func (n *conn) serve() {
 		case err != nil:
 			if n.life.Err() != nil {
 				n.disconnect(proto.Unavailable)
+			} else if first && tlsAlert(err) {
+				n.s.refused(refusedHandshake)
 			}
 			return
 		}
@@ -108,6 +110,14 @@ func (n *conn) serve() {
 			return
 		}
 	}
+}
+
+// tlsAlert reports whether a read ended with a fatal TLS alert of the client.
+// Some clients judge the certificate only after the handshake. One that then
+// just closes the connection cannot be told from one that had no request.
+func tlsAlert(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "remote error" // crypto/tls's name for it
 }
 
 // handle answers one request and wipes it: it may hold a password.

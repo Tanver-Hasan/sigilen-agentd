@@ -1392,6 +1392,48 @@ func TestUnboundConnectionsEndSoon(t *testing.T) {
 	}
 }
 
+// corrupting is a connection that can put a broken TLS record before what the
+// client reads next.
+type corrupting struct {
+	net.Conn
+	broken atomic.Bool
+}
+
+func (c *corrupting) Read(b []byte) (int, error) {
+	if c.broken.Load() {
+		return copy(b, append([]byte{23, 3, 3, 0, 32}, make([]byte, 32)...)), nil
+	}
+	return c.Conn.Read(b)
+}
+
+// A client that refuses with an alert after the handshake is counted; one
+// that only closes cannot be told from a client without a request.
+func TestAlertAfterTheHandshakeIsCounted(t *testing.T) {
+	r := start(t)
+	_ = r.raw().Close()
+	r.until("the connection to close", func() bool { return r.rep.open() == 0 })
+	if n := r.rep.count("refused:handshake_failed"); n != 0 {
+		t.Fatalf("a plain close was counted %d times", n)
+	}
+	tcp, err := net.Dial("tcp", r.addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	wire := &corrupting{Conn: tcp}
+	config := r.tls()
+	config.MaxVersion = tls.VersionTLS12 // no session tickets after the handshake
+	c := tls.Client(wire, config)
+	if err := c.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	wire.broken.Store(true)
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the broken record was read")
+	}
+	r.until("the alert to be counted", func() bool { return r.rep.count("refused:handshake_failed") == 1 })
+}
+
 // With the defaults one application cannot use up what the tenant takes from
 // the connector in a minute, not even with the burst of an idle one.
 func TestDefaultRateLeavesTheConnectorRoom(t *testing.T) {
