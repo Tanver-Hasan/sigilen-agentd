@@ -116,6 +116,10 @@ const (
 	// (member:1.2.840.113556.1.4.1941:=<user DN>) under the base DN, plus
 	// memberOf and the primary group.
 	MechanismInChain = "in_chain"
+	// MechanismTokenGroups: Active Directory tokenGroups (transitive
+	// security groups, computed by the domain controller), plus memberOf and
+	// the primary group. Chosen with nested_groups_method.
+	MechanismTokenGroups = "token_groups"
 	// MechanismDirectFallback: "nested" was asked of a directory that is
 	// not Active Directory, so MechanismMemberOf was used instead.
 	MechanismDirectFallback = "direct_fallback"
@@ -818,6 +822,8 @@ func (s *Server) readGroups(ctx context.Context, sess ldapconn.Session, dn strin
 	switch {
 	case mode == GroupsNested && kind != KindActiveDirectory:
 		mode, res.fallback, res.mechanism = GroupsDirect, GroupsDirect, MechanismDirectFallback
+	case mode == GroupsNested && s.cfg.NestedGroupsMethod == NestedTokenGroups:
+		res.mechanism = MechanismTokenGroups
 	case mode == GroupsNested:
 		res.mechanism = MechanismInChain
 	}
@@ -826,7 +832,14 @@ func (s *Server) readGroups(ctx context.Context, sess ldapconn.Session, dn strin
 	if mode == GroupsNested {
 		filter = "(member:" + ruleInChain + ":=" + escDN + ")"
 	}
-	found, truncated, err := sess.SearchAll(ctx, s.groupRequest(filter), limit)
+	var found []ldapconn.Entry
+	var truncated bool
+	var err error
+	if res.mechanism == MechanismTokenGroups {
+		found, truncated, err = s.tokenGroups(ctx, sess, dn, limit)
+	} else {
+		found, truncated, err = sess.SearchAll(ctx, s.groupRequest(filter), limit)
+	}
 	if err != nil {
 		return groupsResult{}, err
 	}

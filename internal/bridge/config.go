@@ -85,6 +85,10 @@ type Config struct {
 	NestedGroupLimit   int        `json:"nested_group_limit"`
 	Auth               AuthConfig `json:"auth"`
 	HPKE               HPKEConfig `json:"hpke"`
+
+	// NestedGroupsMethod and PasswordReset: config_password.go.
+	NestedGroupsMethod string               `json:"nested_groups_method"`
+	PasswordReset      *PasswordResetConfig `json:"password_reset"`
 }
 
 // Timeouts bound every network step.
@@ -244,6 +248,9 @@ func (c *Config) validate(secrets bool) error {
 		return err
 	}
 	if err := c.LDAP.validate(secrets); err != nil {
+		return err
+	}
+	if err := c.validateWorkforce(secrets); err != nil {
 		return err
 	}
 	return c.validateVerify()

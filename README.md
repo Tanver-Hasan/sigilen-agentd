@@ -1031,6 +1031,18 @@ These settings drive `POST /v1/verify-credentials` and `directory verify`.
 | `default_attributes` | array of strings | those of `userPrincipalName`, `sAMAccountName`, `mail`, `givenName`, `sn`, `displayName` that are on the allow-list | each on `ldap.allowed_attributes` | User attributes returned when the request does not name any. |
 | `group_name_attribute` | string | `cn` | on `ldap.allowed_attributes` | Attribute used as a group's name. |
 | `nested_group_limit` | integer | 500 | 1 to 5000 | Most groups returned for one user; the answer says `groups_truncated` when the limit is reached. |
+| `nested_groups_method` | string | `in_chain` | `in_chain` or `token_groups` | How nested groups are found on Active Directory. `token_groups` asks the domain controller for the user's computed security groups: fast in a large directory, but without distribution groups. |
+
+#### `password_reset` (self-service reset, off by default)
+
+Leave it out unless you want people who forgot their password to set a new one in your directory. Changing an expired password needs none of this: it is the user's own change, with the old password.
+
+| Setting | Type | Allowed values | What it does |
+| --- | --- | --- | --- |
+| `bind_dn` | string | a DN other than `ldap.bind_dn` | A separate account that has only the **Reset password** right, only on the organizational units whose people may reset. Do not use an administrator. |
+| `bind_password_file` or `bind_password_env` | string | exactly one | Where its password is, as for `ldap`. |
+
+It needs `ldaps://`. The agent refuses accounts that Active Directory protects (`adminCount`), disabled and smart-card-only accounts. Your tenant must also have self-service reset turned on for the directory, and it asks the person for a second factor first.
 
 #### `auth` (sign-in limits)
 
@@ -1100,7 +1112,7 @@ The bridge treats a directory as Active Directory when its rootDSE lists the Act
 | Defaults | The default allow-list, login attributes and `user_filter` fit as they are. | Set `ldap.allowed_attributes`, `login_attributes` (for example `uid`, `mail`) and `user_filter`. |
 | User and group id (`object_guid`, a lower-case UUID) | `objectGUID` | `objectGUID` when the entry has one, otherwise `entryUUID` |
 | Direct groups | `memberOf` (read in full, past Active Directory's 1500-value limit, up to `nested_group_limit`), groups under the base DN whose `member` holds the user, and the primary group (marked `primary`) | `memberOf` and groups under the base DN whose `member` holds the user |
-| Nested groups (`groups: nested`) | All groups that contain the user through nesting (`groups_mechanism: in_chain`), under the base DN | Not supported: direct groups are returned with `groups_mechanism: direct_fallback` and `groups_fallback: direct` |
+| Nested groups (`groups: nested`) | All groups that contain the user through nesting (`groups_mechanism: in_chain`), under the base DN; with `nested_groups_method: token_groups`, the security groups the domain controller computes | Not supported: direct groups are returned with `groups_mechanism: direct_fallback` and `groups_fallback: direct` |
 | Lockout policy | Read at start, then again by the first sign-in check once 5 minutes have passed: the user's fine-grained password policy when the service account can read it, otherwise the domain's `lockoutThreshold` and `lockoutDuration`. `auth.max_failures` is capped below it. | Not read. Set `auth.max_failures` below your directory's lockout threshold. |
 | Account-state results | From the bind error's sub-code (see [Sign-in result codes](#sign-in-result-codes)) | From the LDAP result code, and from a password-policy control for an expired password or a required change |
 
@@ -1108,7 +1120,7 @@ A group outside the base DN (for example in another domain) is returned with its
 
 ### Bridge endpoints
 
-The bridge is a small HTTP server on the host's loopback address (`listen` in the bridge config, default `127.0.0.1:7391`). Nothing outside the host can open it: the only caller is your Sigilen tenant, whose requests arrive through the connector's outbound connection. The bridge turns each request into LDAP operations against your directory and answers in JSON. It has four routes; anything else is `404 not_found`.
+The bridge is a small HTTP server on the host's loopback address (`listen` in the bridge config, default `127.0.0.1:7391`). Nothing outside the host can open it: the only caller is your Sigilen tenant, whose requests arrive through the connector's outbound connection. The bridge turns each request into LDAP operations against your directory and answers in JSON. It has seven routes; anything else is `404 not_found`.
 
 | Method and path | What Sigilen uses it for | LDAP operations it performs |
 | --- | --- | --- |
@@ -1116,10 +1128,15 @@ The bridge is a small HTTP server on the host's loopback address (`listen` in th
 | `POST /v1/search` | Looking up people and groups | A paged search as the service account, under your base DN |
 | `POST /v1/verify-credentials` | Checking a user's password at sign-in | A search for the user as the service account, then a bind as that user on a separate connection, then a read of the user's attributes and groups |
 | `POST /v1/resolve-groups` | Refreshing a known user's groups and account state without a password | A search for the user by `objectGUID` (or `entryUUID`) as the service account under your base DN, then a read of the user's groups; never a bind as the user |
+| `POST /v1/change-password` | A person sets a new password because the old one expired or must be changed | A search for the user, then one change of the password with the old and the new one, over LDAPS. Your directory checks both. The service account needs no extra right. |
+| `POST /v1/reset-password` | Self-service reset after a second factor. Off unless `password_reset` is set | A search for the user and one password reset, as the `password_reset` account, over LDAPS |
+| `POST /v1/directory-changes` | Importing people and group members before their first sign-in | Searches as the service account under your base DN, by change number, in pages |
 
-There is no route that writes to the directory, and none that returns a password or a password hash.
+The two password routes are the only ones that write to the directory, and they write only the password. The last three need Active Directory. `GET /v1/health` lists what this agent can do in `abilities`; Sigilen uses no newer route that is not on the list, so an older agent keeps working and the console says to update it. No route returns a password or a password hash.
 
-**Every request must carry a request token.** `Authorization: Bearer <token>`, on all four routes including health. The token is a JWT signed with your tenant's token-signing key (ES256, type `sigilen-bridge+jwt`), checked against the keys published at `<issuer>/.well-known/jwks.json`. The bridge accepts it only when:
+For imports, name one domain controller in `ldap.url`, not the domain: change numbers belong to one controller, and when another one answers, the import has to start again.
+
+**Every request must carry a request token.** `Authorization: Bearer <token>`, on every route including health. The token is a JWT signed with your tenant's token-signing key (ES256, type `sigilen-bridge+jwt`), checked against the keys published at `<issuer>/.well-known/jwks.json`. The bridge accepts it only when:
 
 - `iss` equals the `issuer` in the bridge config, and `aud` holds `urn:sigilen:connector:<connector_id>` for this connector;
 - it is fresh: a lifetime of at most 120 seconds, with 30 seconds of clock skew allowed;
@@ -1633,9 +1650,8 @@ Deleting the state folder removes the credentials and the password-encryption ke
 
 - RADIUS accounting, CHAP, MS-CHAP, EAP (including 802.1X Wi-Fi), RADIUS over TLS, and a console screen for the RADIUS interface.
 - At the LDAP interface: writes, password change, StartTLS and clear-text LDAP, SASL, anonymous access, approval on the phone, and a console screen.
-- Directory sync: the bridge checks each sign-in live and copies nothing.
+- Directory sync, password change and password reset with a directory other than Active Directory.
 - Kerberos sign-in.
-- Password change or reset through the bridge.
 - Two agents running at once for the same connector (use [several connectors](#several-connectors-for-one-directory)).
 - A Windows installer (MSI), and a hosted apt or yum repository.
 - Checking each request to a private service against the route list inside the agent.

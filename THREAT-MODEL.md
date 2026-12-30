@@ -472,3 +472,51 @@ The LDAP interface (preview, off by default) listens on the customer network and
 - `internal/ldapserver/interop_test.go`: the OpenLDAP and OpenSSL command-line tools against the listener (a CI job).
 - `internal/ldapserver/ber`, `internal/ldapserver/dn`, `internal/ldapserver/proto`: tables, bounds, fuzz targets, comparison with an independent codec.
 - `internal/netauth/ldapvectors_test.go`, `internal/netauth/listener/listener_test.go`, `internal/doctor/ldap_test.go`, `internal/status/ldap_test.go`, `cmd/sigilen-agentd/ldap_cmd_test.go`.
+
+## T19. The bridge's password writes are used to take over directory accounts
+
+**Severity:** critical · **Status:** partial
+
+The bridge can change a person's directory password and, when the operator turns it on, reset one. Whoever can drive these routes, guess through them, or read what passes, could take over accounts, including administrators.
+
+### Controls
+
+- A change is the person's own: one modify that deletes the old `unicodePwd` value and adds the new one. The directory checks the old password; the service account needs no right over anybody. (`internal/bridge/ldapconn/password.go`)
+- LDAPS only, checked in the configuration, the advertised ability, the route and the LDAP client; certificate checks are those of every directory connection. (`internal/bridge/config_password.go`, `internal/bridge/abilities.go`)
+- A wrong old password, and a write whose outcome is unknown, count in the same failure throttle as a failed sign-in, below the directory's lockout threshold. Nothing is retried. (`internal/bridge/password.go`)
+- Reset is off by default. It uses an account of its own, never `ldap.bind_dn`, and refuses protected administrators (`adminCount`), disabled, expired and smart-card-only accounts and anything outside the base DN and user filter, whatever the tenant asks. The critical policy hints control asks the directory to apply the password history. (`internal/bridge/password.go`)
+- Both passwords travel encrypted to the bridge's key, bound to the request and to the login or id. They are cleared after use. Logs hold a result code, a reason code and a duration; the directory's diagnostic text is never logged or returned.
+
+### Gaps
+
+- With reset on, the tenant decides who proved a second factor. Someone who controls the tenant can reset the people that the reset account may reset. Limit that account's right to the organizational units that need it.
+- `adminCount` is not set on every powerful account (for example an account with rights over a synchronization server). Keep such accounts out of the reset account's organizational units.
+- Behaviour was tested against a test double and Samba AD 4.19.5, not yet against Windows Server. Samba accepts the policy hints control and does not apply the history to a reset.
+- Copies of a password that go-ldap needs as strings are freed, not cleared (as T10).
+
+### Tests
+
+- `internal/bridge/workforce_test.go`; `internal/bridge/interop_ad_test.go` against a throwaway Samba AD domain controller.
+
+## T20. A wrong or partial directory read makes the tenant remove people, or a read exhausts the directory
+
+**Severity:** high · **Status:** mitigated
+
+The tenant copies people and group members and ends the access of those who left. A read that is cut short, or mixed from two domain controllers, could look like many departures. An unbounded read could load the domain controller or keep people from signing in.
+
+### Controls
+
+- Any error in a call answers `directory_unavailable` with no data. An entry without an id fails the page. (`internal/bridge/changes.go`)
+- Pages follow `uSNChanged`, and the last one has no upper end, so somebody who changes during a read is met later in it. A cursor is bound to one domain controller and its database; another one answers `restart`.
+- Absence from a list proves nothing: the `confirm` kind says for each id whether it is there, outside the scope, or gone.
+- At most 500 entries a page, 200 ids a call and 48 searches for a page, under a rate and concurrency limit apart from the one of sign-ins. Only attributes on the allow-list are returned, and never the secret-bearing ones; refused names are listed.
+- Logs hold the kind, counts and codes only.
+
+### Gaps
+
+- When the service account loses read access to an organizational unit, its people look absent. The tenant's limit on mass changes stops that, not the bridge.
+- An account that reaches its expiry date changes nothing in the directory, so an incremental read does not show it. Signing in is refused by the directory all the same.
+
+### Tests
+
+- `internal/bridge/workforce_test.go`, `internal/bridge/interop_ad_test.go`.

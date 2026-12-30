@@ -26,6 +26,9 @@ const (
 	routeSearch      = "/v1/search"
 	routeVerify      = "/v1/verify-credentials"
 	routeResolve     = "/v1/resolve-groups"
+	routeChange      = "/v1/change-password"
+	routeReset       = "/v1/reset-password"
+	routeChanges     = "/v1/directory-changes"
 	maxResponseBytes = 4 << 20
 	shutdownTimeout  = 10 * time.Second
 )
@@ -41,6 +44,8 @@ type Deps struct {
 	Version string
 	// Directory overrides the LDAP client (tests).
 	Directory ldapconn.Directory
+	// ResetDirectory overrides the password_reset account's client (tests).
+	ResetDirectory ldapconn.CredentialDirectory
 	// JWKSClient overrides the HTTP client used to fetch the issuer JWKS.
 	JWKSClient *http.Client
 	// Now overrides the clock (tests).
@@ -128,7 +133,9 @@ type Server struct {
 	refs     AccountRefs
 	signer   ResponseSigner
 	cred     ldapconn.CredentialDirectory
+	reset    ldapconn.CredentialDirectory // the password_reset account; nil when off
 	gate     *rateGate
+	syncGate *rateGate // POST /v1/directory-changes
 	throttle *failureThrottle
 
 	// infoMu guards the directory facts read from the rootDSE and the
@@ -191,7 +198,17 @@ func New(cfg *Config, deps Deps) (*Server, error) {
 	if cd, ok := dir.(ldapconn.CredentialDirectory); ok {
 		s.cred = cd
 	}
+	if cfg.PasswordReset != nil {
+		if s.reset = deps.ResetDirectory; s.reset == nil && cfg.PasswordReset.bindPassword != "" {
+			client, err := ldapconn.New(cfg.resetDirectoryConfig(log))
+			if err != nil {
+				return nil, err
+			}
+			s.reset = client
+		}
+	}
 	s.gate = newRateGate(cfg.Auth.MaxConcurrent, cfg.Auth.RatePerMinute, now)
+	s.syncGate = newRateGate(syncConcurrent, syncPerMinute, now)
 	s.throttle = newFailureThrottle(time.Duration(cfg.Auth.FailureWindow), now)
 	s.policy.state = PolicyUnknown
 	return s, nil
@@ -270,6 +287,9 @@ func (s *Server) closeDirectory() {
 	if err := s.dir.Close(); err != nil {
 		s.log.Warn("bridge_directory_close_failed", "error", err.Error())
 	}
+	if c, ok := s.reset.(interface{ Close() error }); ok {
+		_ = c.Close()
+	}
 }
 
 type statusRecorder struct {
@@ -304,6 +324,12 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		handler = s.handleVerify
 	case r.Method == http.MethodPost && r.URL.Path == routeResolve:
 		handler = s.handleResolveGroups
+	case r.Method == http.MethodPost && r.URL.Path == routeChange:
+		handler = s.handleChangePassword
+	case r.Method == http.MethodPost && r.URL.Path == routeReset:
+		handler = s.handleResetPassword
+	case r.Method == http.MethodPost && r.URL.Path == routeChanges:
+		handler = s.handleDirectoryChanges
 	}
 	if handler == nil {
 		writeError(rec, http.StatusNotFound, "not_found", reqID)
@@ -363,6 +389,8 @@ type healthResponse struct {
 	Status        string     `json:"status"`
 	BridgeVersion string     `json:"bridge_version"`
 	LDAP          healthLDAP `json:"ldap"`
+	// Abilities: abilities.go. Empty while the directory is unreachable.
+	Abilities []string `json:"abilities"`
 }
 
 type healthLDAP struct {
@@ -380,6 +408,7 @@ func (s *Server) handleHealth(ctx context.Context, w http.ResponseWriter, log *s
 			TLS:        s.cfg.LDAP.tlsMode,
 			ServerName: s.cfg.LDAP.serverName,
 		},
+		Abilities: []string{},
 	}
 	errKind := ""
 	if err := s.dir.Ping(ctx); err != nil {
@@ -387,6 +416,8 @@ func (s *Server) handleHealth(ctx context.Context, w http.ResponseWriter, log *s
 		log.Warn("bridge_health_degraded", "error_kind", errKind)
 		resp.Status = "degraded"
 		resp.LDAP.Reachable = false
+	} else {
+		resp.Abilities = s.abilities(ctx)
 	}
 	if ctx.Err() == nil { // a caller that went away says nothing about the directory
 		s.report.BridgeLDAPHealth(resp.LDAP.Reachable, errKind)

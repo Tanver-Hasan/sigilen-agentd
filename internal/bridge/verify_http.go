@@ -87,6 +87,39 @@ func decodeB64(s string, maxLen int) ([]byte, bool) {
 	return b, err == nil
 }
 
+// openSealed decrypts one password object of a request. subject is what the
+// HPKE associated data binds besides the request token's id: the login
+// exactly as sent, or the object_guid of a reset. reason is the log-only
+// code of a refusal, "" on success.
+func (s *Server) openSealed(p *passwordBody, jti, subject string) (password []byte, reason string) {
+	switch {
+	case p == nil:
+		return nil, "missing_password"
+	case (p.KEM != nil && *p.KEM != credkey.KEMID) || (p.KDF != nil && *p.KDF != credkey.KDFID) || (p.AEAD != nil && *p.AEAD != credkey.AEADID):
+		return nil, "unsupported_suite"
+	case p.KID == "" || len(p.KID) > maxKIDLength:
+		return nil, "bad_kid"
+	}
+	enc, ok1 := decodeB64(p.Enc, credkey.EncSize)
+	ct, ok2 := decodeB64(p.CT, credkey.MaxCiphertextSize)
+	if !ok1 || !ok2 {
+		return nil, "bad_ciphertext_encoding"
+	}
+	info, err1 := credkey.Info(s.cfg.ConnectorID, s.cfg.Issuer)
+	aad, err2 := credkey.AAD(jti, subject)
+	if err1 != nil || err2 != nil {
+		return nil, "bad_context"
+	}
+	password, err := s.keys.Open(p.KID, enc, ct, info, aad)
+	switch {
+	case errors.Is(err, credkey.ErrUnknownKID):
+		return nil, "unknown_kid"
+	case err != nil:
+		return nil, "decrypt_failed"
+	}
+	return password, ""
+}
+
 func (s *Server) handleVerify(ctx context.Context, w http.ResponseWriter, log *slog.Logger, reqID string, verified *reqauth.Verified) {
 	if s.keys == nil || s.cred == nil || len(s.cfg.LoginAttributes) == 0 {
 		log.Warn("bridge_verify_rejected", "reason", "not_configured")
@@ -101,40 +134,12 @@ func (s *Server) handleVerify(ctx context.Context, w http.ResponseWriter, log *s
 		reason = "malformed_json"
 	} else if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		reason = "trailing_data"
-	} else if in.Password == nil {
-		reason = "missing_password"
-	} else if p := in.Password; (p.KEM != nil && *p.KEM != credkey.KEMID) || (p.KDF != nil && *p.KDF != credkey.KDFID) || (p.AEAD != nil && *p.AEAD != credkey.AEADID) {
-		reason = "unsupported_suite"
-	} else if p.KID == "" || len(p.KID) > maxKIDLength {
-		reason = "bad_kid"
 	}
-	var enc, ct []byte
+	var password []byte
 	if reason == "" {
-		var ok1, ok2 bool
-		enc, ok1 = decodeB64(in.Password.Enc, credkey.EncSize)
-		ct, ok2 = decodeB64(in.Password.CT, credkey.MaxCiphertextSize)
-		if !ok1 || !ok2 {
-			reason = "bad_ciphertext_encoding"
-		}
+		password, reason = s.openSealed(in.Password, verified.JTI, in.Login)
 	}
 	if reason != "" {
-		log.Warn("bridge_verify_rejected", "reason", reason)
-		writeError(w, http.StatusBadRequest, "invalid_request", reqID)
-		return
-	}
-	info, err1 := credkey.Info(s.cfg.ConnectorID, s.cfg.Issuer)
-	aad, err2 := credkey.AAD(verified.JTI, in.Login)
-	if err1 != nil || err2 != nil {
-		log.Warn("bridge_verify_rejected", "reason", "bad_context")
-		writeError(w, http.StatusBadRequest, "invalid_request", reqID)
-		return
-	}
-	password, err := s.keys.Open(in.Password.KID, enc, ct, info, aad)
-	if err != nil {
-		reason := "decrypt_failed"
-		if errors.Is(err, credkey.ErrUnknownKID) {
-			reason = "unknown_kid"
-		}
 		log.Warn("bridge_verify_rejected", "reason", reason)
 		writeError(w, http.StatusBadRequest, "invalid_request", reqID)
 		return

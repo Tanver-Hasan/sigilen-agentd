@@ -47,6 +47,8 @@ func (s *Server) SetAttr(dn, name string, values ...string) {
 	if e := s.find(dn); e != nil {
 		s.mu.Lock()
 		e.Attrs[name] = b(values...)
+		s.usn++
+		e.Attrs["uSNChanged"] = b(strconv.Itoa(s.usn))
 		s.mu.Unlock()
 	}
 }
