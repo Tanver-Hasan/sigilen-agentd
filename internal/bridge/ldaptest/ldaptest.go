@@ -55,12 +55,14 @@ type Entry struct {
 	// (bind fails, only with the right password) or "change_after_reset"
 	// (bind succeeds, only with the right password).
 	PPolicy string
+	// Changes says how the password writes behave (modify.go).
+	Changes PasswordRules
 }
 
 // Op is one recorded operation.
 type Op struct {
 	Conn int
-	Kind string // "bind", "search"
+	Kind string // "bind", "search", "modify"
 	// BindDN is the bind's DN, or the DN the connection was bound as when
 	// it searched ("" for anonymous).
 	BindDN        string
@@ -102,6 +104,10 @@ type Server struct {
 	ops     []Op
 	conns   int
 	open    int
+	usn     int
+	// Invocation is the rootDSE's dsServiceName suffix: change it to act as
+	// another domain controller.
+	Invocation string
 }
 
 // New returns a server with a fresh throwaway CA and a certificate for
@@ -148,6 +154,15 @@ func New() (*Server, error) {
 func (s *Server) Add(entries ...*Entry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, e := range entries {
+		s.usn++
+		if e.Attrs == nil {
+			e.Attrs = map[string][][]byte{}
+		}
+		if s.AD && len(e.Attrs["uSNChanged"]) == 0 {
+			e.Attrs["uSNChanged"] = b(strconv.Itoa(s.usn))
+		}
+	}
 	s.entries = append(s.entries, entries...)
 }
 
@@ -270,6 +285,13 @@ func (s *Server) serve(c net.Conn, id int) {
 			_, _ = conn.Write(resp.Bytes())
 		case ldap.ApplicationSearchRequest:
 			s.search(conn, msgID, p, op, id, boundAs, issued)
+		case ldap.ApplicationModifyRequest:
+			code, diag := s.modify(p, op, boundAs)
+			s.record(Op{Conn: id, Kind: "modify", BindDN: boundAs, Base: ber.DecodeString(op.Children[0].Data.Bytes()), Result: code})
+			if code == dropConnection {
+				return
+			}
+			_, _ = conn.Write(result(msgID, ldap.ApplicationModifyResponse, code, diag).Bytes())
 		case ldap.ApplicationUnbindRequest:
 			return
 		default:
@@ -424,6 +446,12 @@ func (s *Server) rootDSE() *Entry {
 		"supportedLDAPVersion":  {[]byte("3")},
 		"supportedCapabilities": caps,
 	}}
+	if s.AD {
+		s.mu.Lock()
+		e.Attrs["highestCommittedUSN"] = b(strconv.Itoa(s.usn))
+		s.mu.Unlock()
+		e.Attrs["dsServiceName"] = b("CN=NTDS Settings,CN=DC1" + s.Invocation + ",CN=Servers," + ConfigNC)
+	}
 	if len(s.NamingContexts) > 0 {
 		e.Attrs["namingContexts"] = b(s.NamingContexts...)
 		e.Attrs["defaultNamingContext"] = b(s.NamingContexts[0])
@@ -537,6 +565,24 @@ func (s *Server) match(f *ber.Packet, e *Entry, all []*Entry) bool {
 			}
 		}
 		return false
+	case ldap.FilterGreaterOrEqual, ldap.FilterLessOrEqual:
+		want, err := strconv.Atoi(string(f.Children[1].Data.Bytes()))
+		for _, v := range e.values(ber.DecodeString(f.Children[0].Data.Bytes())) {
+			got, verr := strconv.Atoi(string(v))
+			if err == nil && verr == nil && (f.Tag == ldap.FilterGreaterOrEqual && got >= want || f.Tag == ldap.FilterLessOrEqual && got <= want) {
+				return true
+			}
+		}
+		return false
+	case ldap.FilterSubstrings:
+		// Only the initial form "(attr=prefix*)".
+		prefix := strings.ToLower(ber.DecodeString(f.Children[1].Children[0].Data.Bytes()))
+		for _, v := range e.values(ber.DecodeString(f.Children[0].Data.Bytes())) {
+			if strings.HasPrefix(strings.ToLower(string(v)), prefix) {
+				return true
+			}
+		}
+		return false
 	case ldap.FilterPresent:
 		return len(e.values(ber.DecodeString(f.Data.Bytes()))) > 0
 	case ldap.FilterExtensibleMatch:
@@ -551,7 +597,18 @@ func (s *Server) match(f *ber.Packet, e *Entry, all []*Entry) bool {
 				val = ber.DecodeString(c.Data.Bytes())
 			}
 		}
-		if rule != "1.2.840.113556.1.4.1941" || !strings.EqualFold(typ, "member") {
+		if rule != "1.2.840.113556.1.4.1941" {
+			return false
+		}
+		if strings.EqualFold(typ, "memberOf") {
+			for _, g := range all {
+				if strings.EqualFold(g.DN, val) {
+					return transitiveMember(g, e.DN, all, map[string]bool{})
+				}
+			}
+			return false
+		}
+		if !strings.EqualFold(typ, "member") {
 			return false
 		}
 		return transitiveMember(e, val, all, map[string]bool{})

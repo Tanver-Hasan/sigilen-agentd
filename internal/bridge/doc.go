@@ -4,8 +4,9 @@
 // reqauth) and translates a narrow JSON API into LDAP operations against the
 // customer's directory over LDAPS or StartTLS (package ldapconn).
 //
-// Routes: GET /v1/health, POST /v1/search, POST /v1/verify-credentials and
-// POST /v1/resolve-groups.
+// Routes: GET /v1/health, POST /v1/search, POST /v1/verify-credentials,
+// POST /v1/resolve-groups, POST /v1/change-password, POST /v1/reset-password
+// and POST /v1/directory-changes.
 // Everything else is 404. Every route requires the request token described
 // in package reqauth (it binds the method, the path and the SHA-256 of the
 // exact body). Every response to an authenticated request is signed (see
@@ -480,4 +481,118 @@
 // invalid_request, 401 unauthorized, 429 rate_limited, 503 busy, 503
 // not_configured (the directory client cannot open service-account
 // sessions). No HPKE key or login attribute is needed.
+//
+// # Abilities (negotiation)
+//
+// GET /v1/health carries "abilities": the newer things this bridge can do
+// with its configuration and directory (abilities.go): "password_change",
+// "password_reset", "directory_sync", "token_groups". The Worker calls a
+// newer route only when its ability is listed. An older bridge has no such
+// member and answers 404 not_found on the routes below; both mean "update
+// the connector". The list is empty while the directory is unreachable.
+// There is no version number to compare. testdata/workforce-contract.json
+// holds an answer of each route, recorded by TestWorkforceContract; the
+// Sigilen service tests its client against a copy.
+//
+// # POST /v1/change-password (ability password_change)
+//
+// The user's own password change, for a password that expired or must be
+// changed. Active Directory over ldaps:// only (never StartTLS).
+//
+//	{"login": "<as typed>", "login_attributes": [...],
+//	 "old_password": {<password object>}, "new_password": {<password object>}}
+//
+// The password objects are those of /v1/verify-credentials, both sealed
+// with the same info and associated data (the token's jti and the login as
+// sent). The bridge finds the user as /v1/verify-credentials does and sends
+// one modify of unicodePwd that deletes the old value and adds the new one,
+// on the service account's connection. The directory judges the old
+// password and its whole policy; the service account needs no right over
+// the user. Nothing is retried.
+//
+// Response 200: {"result", "reason", "policy", "retry_after_seconds",
+// "account_ref", "directory"}. result is one of PasswordResults:
+//
+//   - ok
+//   - invalid_credentials: the old password is wrong. It counts in the same
+//     failure budget as a failed sign-in, and a full budget answers
+//     throttled on both routes. So does outcome_unknown.
+//   - password_rejected with reason too_short, too_recent, too_simple,
+//     used_or_banned (every rule the bridge can read passes: the history or
+//     a banned-password filter) or policy (the policy is unreadable). Active
+//     Directory gives one code for all of them; the reason is the first rule
+//     the bridge finds broken and only explains the directory's refusal.
+//   - not_permitted: "User cannot change password", or no such right.
+//   - outcome_unknown: the connection broke after the write was sent. The
+//     password may have changed.
+//   - not_supported: not Active Directory or not over LDAPS.
+//   - not_found, ambiguous, account_disabled, account_locked,
+//     account_expired, logon_not_permitted (smart card only), throttled,
+//     directory_unavailable: as on sign-in. They do not prove the password,
+//     so the Worker shows an account state only when the sign-in just before
+//     proved it.
+//
+// policy {"min_length", "history", "min_age_seconds", "complexity"} is the
+// user's readable password policy (the fine-grained one when it applies).
+//
+// # POST /v1/reset-password (ability password_reset; off by default)
+//
+//	{"object_guid": "<uuid>", "new_password": {<password object>}}
+//
+// A reset without the old password, only when the configuration has
+// password_reset: a separate account with the Reset Password right. The
+// associated data binds the object_guid exactly as sent in place of the
+// login. The Worker calls it only after the user proved a second factor.
+// The write carries the policy hints control (critical), so that the
+// password history and minimum age apply. Refused whatever the Worker says:
+// adminCount set (protected administrators), disabled, expired and
+// smart-card-only accounts, and anything outside base_dn and user_filter.
+// It does not unlock an account. The response is that of change-password
+// (never invalid_credentials or account_ref).
+//
+// # POST /v1/directory-changes (ability directory_sync)
+//
+// Reads for a copy of the directory's people. Active Directory only. It has
+// a rate and concurrency limit of its own, so a long read never keeps
+// people from signing in. Members: kind, cursor, limit (1 to 500, default
+// 200), attributes, group_guid, object_guids (at most 200), query. The
+// result is ok, directory_unavailable, not_supported, restart or
+// group_not_found. A failed read never gives a part of an answer.
+//
+//   - kind "people": {"people": [{"object_guid", "state", "attributes",
+//     "manager_guid"}], "cursor", "more", "attributes_refused"}, everybody
+//     under base_dn who matches user_filter, in the order they last changed
+//     (uSNChanged). more true: ask again with cursor. more false: the read is
+//     complete and cursor starts the next incremental read. A page can be
+//     empty with more true. A person who changes during a read is met again
+//     later in it, never missed. state is active, disabled, expired or
+//     unknown. An account that expires changes nothing in the directory, so
+//     only a read without a cursor shows it. Deleted people are not listed:
+//     use confirm.
+//   - kind "members" with group_guid: {"members": [<object_guid>], "cursor",
+//     "more"}: the people in the group, directly, through nested groups, or
+//     by primary group (of the group itself; of Domain Users and Domain
+//     Guests also when nested). Ids can repeat.
+//   - kind "confirm" with object_guids: {"presence": {"<id>": "present" |
+//     "out_of_scope" | "not_found"}}. out_of_scope: it exists in the naming
+//     context, outside base_dn or user_filter.
+//   - kind "groups" with query (a name prefix) or object_guids: {"groups":
+//     [{"object_guid", "name"}], "more"}.
+//
+// The cursor needs no state in the bridge. Change numbers belong to one
+// domain controller, so restart means that another controller answered (or
+// this one was restored): the caller begins again without a cursor. Name
+// one controller in ldap.url, not the domain, to avoid it.
+//
+// Logging: one event for each call (bridge_change_password,
+// bridge_reset_password, bridge_directory_changes) with result, reason
+// code, counts, duration and directory kind only.
+//
+// # nested_groups_method
+//
+// "in_chain" (default) or "token_groups": how "nested" groups are found on
+// Active Directory. tokenGroups is one base read plus one indexed search
+// for each 50 groups, whatever the size of the directory
+// (groups_mechanism "token_groups"). It has security groups only and
+// includes the nesting of the primary group.
 package bridge

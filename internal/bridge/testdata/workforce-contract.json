@@ -1,0 +1,354 @@
+{
+  "change_ok": {
+    "result": "ok",
+    "policy": {
+      "min_length": 14,
+      "history": 24,
+      "min_age_seconds": 86400,
+      "complexity": true
+    },
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "change_too_short": {
+    "account_ref": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "directory": {
+      "kind": "active_directory"
+    },
+    "policy": {
+      "complexity": true,
+      "history": 24,
+      "min_age_seconds": 86400,
+      "min_length": 14
+    },
+    "reason": "too_short",
+    "result": "password_rejected"
+  },
+  "change_wrong_old": {
+    "account_ref": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "directory": {
+      "kind": "active_directory"
+    },
+    "policy": {
+      "complexity": true,
+      "history": 24,
+      "min_age_seconds": 86400,
+      "min_length": 14
+    },
+    "result": "invalid_credentials"
+  },
+  "confirm": {
+    "result": "ok",
+    "presence": {
+      "02020202-0202-0202-0202-020202020202": "not_found",
+      "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1": "present"
+    },
+    "more": false,
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "group_missing": {
+    "result": "group_not_found",
+    "more": false,
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "groups": {
+    "result": "ok",
+    "groups": [
+      {
+        "object_guid": "b1b1b1b1-b1b1-b1b1-b1b1-b1b1b1b1b1b1",
+        "name": "Staff"
+      }
+    ],
+    "more": false,
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "health": {
+    "status": "ok",
+    "bridge_version": "1.2.3",
+    "ldap": {
+      "reachable": true,
+      "tls": "ldaps",
+      "server_name": "dc.corp.example"
+    },
+    "abilities": [
+      "directory_sync",
+      "password_change",
+      "password_reset"
+    ]
+  },
+  "members": {
+    "result": "ok",
+    "members": [
+      "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1"
+    ],
+    "cursor": "eyJ2IjoxLCJkYyI6IjB2N0tJVVVtNkxELWxTekciLCJhIjo1NX0",
+    "more": false,
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "people": {
+    "result": "ok",
+    "people": [
+      {
+        "object_guid": "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1",
+        "state": "active",
+        "attributes": {
+          "department": {
+            "values": [
+              "Research"
+            ]
+          },
+          "mail": {
+            "values": [
+              "ada@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c0c0c0c0-c0c0-c0c0-c0c0-c0c0c0c0c0c0",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "locked@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "disabled@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c2c2c2c2-c2c2-c2c2-c2c2-c2c2c2c2c2c2",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "pwexpired@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c3c3c3c3-c3c3-c3c3-c3c3-c3c3c3c3c3c3",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "mustchange@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c4c4c4c4-c4c4-c4c4-c4c4-c4c4c4c4c4c4",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "acctexpired@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c5c5c5c5-c5c5-c5c5-c5c5-c5c5c5c5c5c5",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "logonhours@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c6c6c6c6-c6c6-c6c6-c6c6-c6c6c6c6c6c6",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "workstation@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c7c7c7c7-c7c7-c7c7-c7c7-c7c7c7c7c7c7",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "nosuchuser@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c8c8c8c8-c8c8-c8c8-c8c8-c8c8c8c8c8c8",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "protected@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "c9c9c9c9-c9c9-c9c9-c9c9-c9c9c9c9c9c9",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "toomanysids@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "cacacaca-caca-caca-caca-cacacacacaca",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "nologonright@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "98989898-9898-9898-9898-989898989898",
+        "state": "active",
+        "attributes": {
+          "mail": {
+            "values": [
+              "smartcard@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "99999999-9999-9999-9999-999999999999",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "psouser@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "d0d0d0d0-d0d0-d0d0-d0d0-d0d0d0d0d0d0",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "dup@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "d1d1d1d1-d1d1-d1d1-d1d1-d1d1d1d1d1d1",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "dup@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "90909090-9090-9090-9090-909090909090",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "pplocked@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "91919191-9191-9191-9191-919191919191",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "ppexpired@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "92929292-9292-9292-9292-929292929292",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "ppreset@corp.example"
+            ]
+          }
+        }
+      },
+      {
+        "object_guid": "e0e0e0e0-e0e0-e0e0-e0e0-e0e0e0e0e0e0",
+        "state": "unknown",
+        "attributes": {
+          "mail": {
+            "values": [
+              "many@corp.example"
+            ]
+          }
+        }
+      }
+    ],
+    "cursor": "eyJ2IjoxLCJkYyI6IjB2N0tJVVVtNkxELWxTekciLCJhIjo1NX0",
+    "more": false,
+    "attributes_refused": [
+      "title"
+    ],
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "reset_ok": {
+    "result": "ok",
+    "policy": {
+      "min_length": 14,
+      "history": 24,
+      "min_age_seconds": 86400,
+      "complexity": true
+    },
+    "directory": {
+      "kind": "active_directory"
+    }
+  },
+  "restart": {
+    "result": "restart",
+    "more": false,
+    "directory": {
+      "kind": "active_directory"
+    }
+  }
+}
